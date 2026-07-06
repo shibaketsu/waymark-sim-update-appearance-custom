@@ -17309,7 +17309,7 @@ packages:
 - pypi: ./
   name: waymark-sim
   version: 0.1.0
-  sha256: 85331969ffec6c03a296870c3839d79e47a9d27f9722ba28c4c898d515951948
+  sha256: 767200c6851c8e28184f1b81b1040d08ab9741be8c9af8b64cc7bbc9f70ba96a
   requires_python: '>=3.11'
   editable: true
 - pypi: https://files.pythonhosted.org/packages/18/29/71729b4671f21e1eaa5d6573031ab810ad2936c8175f03f97f3ff164c802/websockets-16.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl

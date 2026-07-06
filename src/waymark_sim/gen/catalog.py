@@ -26,6 +26,7 @@ class CategorySpec:
     color_rgb: tuple[float, float, float] | None = None
     landmark: bool = False
     color_choices: tuple[ColorChoice, ...] = ()
+    texture: str | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class AssetCatalog:
                 color_rgb=tuple(spec["color_rgb"]) if "color_rgb" in spec else None,
                 landmark=bool(spec.get("landmark", False)),
                 color_choices=choices,
+                texture=spec.get("texture"),
             )
         return cls(categories=categories)
 

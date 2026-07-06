@@ -17,6 +17,7 @@ packages = ["src/waymark_sim"]
 line-length = 100
 target-version = "py312"
 src = ["src", "tests", "scripts"]
+extend-exclude = ["third_party"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "NPY", "RUF"]
@@ -28,4 +29,5 @@ markers = [
     "ros: requires ROS 2 environment (run with: pixi run -e ros test-ros)",
     "render: requires EGL/GPU offscreen rendering",
     "slow: long-running test (>30s)",
+    "omnivla: requires the omnivla env, a GPU, and a downloaded checkpoint",
 ]

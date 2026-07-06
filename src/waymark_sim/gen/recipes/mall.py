@@ -72,6 +72,7 @@ def _store(entity_id, genre, cx, cy, yaw, width_along_wall, depth, spec):
         width_along_wall,
         height=spec.height,
         color_rgb=tuple(accent),
+        texture=spec.texture,
         names={"en": en, "ja": ja},
         semantics={"genre": key},
         is_landmark=True,
@@ -89,7 +90,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
     sd = float(cfg["store_depth"])
     entities: list[Entity] = []
     wall = cat.spec("wall")
-    wall_kw = dict(height=wall.height, color_rgb=wall.color_rgb)
+    wall_kw = dict(height=wall.height, color_rgb=wall.color_rgb, texture=wall.texture)
 
     # -- walls + south entrance -------------------------------------------------
     door_x0, door_x1 = w / 2 - 2.5, w / 2 + 2.5
@@ -186,6 +187,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                     0.5,
                     height=pillar.height,
                     color_rgb=pillar.color_rgb,
+                    texture=pillar.texture,
                 )
             )
             k += 1
@@ -223,7 +225,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
             continue
         placed.append((fx, fy, max(fw, fd)))
         yaw = float(rng_layout.choice([0.0, np.pi / 2, np.pi, -np.pi / 2]))
-        kwargs: dict = {}
+        kwargs: dict = {"texture": spec.texture}
         if spec.color_choices:
             color = spec.color_choices[int(rng_sem.integers(len(spec.color_choices)))]
             kwargs["color_rgb"] = color.rgb

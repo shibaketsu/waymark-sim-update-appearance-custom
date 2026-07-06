@@ -17,6 +17,7 @@ from waymark_sim.render._gl import probe_gl, pyrender
 from waymark_sim.render.config import CameraModel, RenderConfig
 from waymark_sim.render.fisheye import fisheye_postprocess
 from waymark_sim.render.mesh import world_meshes
+from waymark_sim.render.textures import floor_texture
 
 INDOOR_BG = (0.92, 0.92, 0.94)
 OUTDOOR_BG = (0.55, 0.72, 0.92)  # sky
@@ -46,7 +47,7 @@ def _checker_texture(px: int = 512, tiles: int = 16, a=200, b=228) -> Image.Imag
 
 
 def _ground_node(world: World) -> pyrender.Mesh:
-    """Textured ground quad (checkerboard, tile ~= 1 m)."""
+    """Textured ground quad (per-recipe texture, checkerboard fallback)."""
     xmin, ymin, xmax, ymax = world.bounds
     pad = 2.0
     w, d = xmax - xmin + 2 * pad, ymax - ymin + 2 * pad
@@ -59,11 +60,15 @@ def _ground_node(world: World) -> pyrender.Mesh:
         ]
     )
     faces = np.array([[0, 1, 2], [0, 2, 3]])
-    # 16-tile texture stretched so one checker tile is ~1 m.
-    uv = np.array([[0, 0], [w / 16.0, 0], [w / 16.0, d / 16.0], [0, d / 16.0]])
-    mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
     outdoor = bool(world.config.get("outdoor", False))
-    img = _checker_texture(a=168, b=178) if outdoor else _checker_texture()
+    img = floor_texture(world.recipe, outdoor)
+    # The recipe textures hold 4-8 tiles per image; stretch so the whole
+    # image repeats every ~4 m (tile ~0.5-1 m). Checker keeps 1 m tiles.
+    repeat = 4.0 if img is not None else 16.0
+    if img is None:
+        img = _checker_texture(a=168, b=178) if outdoor else _checker_texture()
+    uv = np.array([[0, 0], [w / repeat, 0], [w / repeat, d / repeat], [0, d / repeat]])
+    mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
     material = trimesh.visual.material.PBRMaterial(
         baseColorTexture=img, roughnessFactor=0.9, metallicFactor=0.0
     )

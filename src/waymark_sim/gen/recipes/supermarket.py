@@ -95,7 +95,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
 
     # -- walls with entrance door gap on the south wall ------------------------
     door_x0, door_x1 = 2.2, 4.2
-    wall_kw = dict(height=wall.height, color_rgb=wall.color_rgb)
+    wall_kw = dict(height=wall.height, color_rgb=wall.color_rgb, texture=wall.texture)
     entities += [
         box_entity("wall_n", "wall", (w / 2, d - t / 2, 0.0), w, t, **wall_kw),
         box_entity("wall_w", "wall", (t / 2, d / 2, 0.0), t, d - 2 * t, **wall_kw),
@@ -147,6 +147,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                     sd,
                     height=shelf_spec.height,
                     color_rgb=tuple(accent),
+                    texture=shelf_spec.texture,
                     names={"en": f"{en} shelf", "ja": f"{ja}の棚"},
                     semantics={"department": key, "row": str(i)},
                 )
@@ -165,6 +166,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 0.6,
                 height=chk.height,
                 color_rgb=chk.color_rgb,
+                texture=chk.texture,
                 names=dict(chk.names),
             )
         )
@@ -184,6 +186,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 3.0,
                 height=fr.height,
                 color_rgb=fr.color_rgb,
+                texture=fr.texture,
                 names={"en": en, "ja": ja},
                 semantics={"content": key},
                 is_landmark=True,
@@ -206,6 +209,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 0.9,
                 height=vend.height,
                 color_rgb=color.rgb,
+                texture=vend.texture,
                 names=dict(vend.names),
                 semantics={"color": color.key},
                 is_landmark=True,
@@ -221,6 +225,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
             0.7,
             height=atm.height,
             color_rgb=atm.color_rgb,
+            texture=atm.texture,
             names=dict(atm.names),
             is_landmark=True,
         )
@@ -237,6 +242,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
             2.0,
             height=cart.height,
             color_rgb=cart.color_rgb,
+            texture=cart.texture,
             names=dict(cart.names),
             is_landmark=True,
         )
@@ -251,6 +257,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
             3.0,
             height=svc.height,
             color_rgb=svc.color_rgb,
+            texture=svc.texture,
             names=dict(svc.names),
             is_landmark=True,
         )
@@ -273,6 +280,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 0.7,
                 height=promo.height,
                 color_rgb=color.rgb,
+                texture=promo.texture,
                 names=dict(promo.names),
                 semantics={"color": color.key},
                 is_landmark=True,
@@ -295,6 +303,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 0.5,
                 height=plant.height,
                 color_rgb=plant.color_rgb,
+                texture=plant.texture,
                 names=dict(plant.names),
                 is_landmark=True,
             )

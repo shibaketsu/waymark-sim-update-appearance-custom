@@ -11,19 +11,56 @@ import trimesh
 from shapely.geometry import Polygon
 
 from waymark_sim.core.types import Entity, World
+from waymark_sim.render.textures import texture_image, texture_seed
 
 DEFAULT_COLOR = (0.65, 0.65, 0.65)
 
 
+def _prism_uv(mesh: trimesh.Trimesh, scale: float = 1.0) -> np.ndarray:
+    """Box-projected UVs for an extruded prism (call after unmerge_vertices()).
+
+    Caps get planar XY UVs; side walls get u along the horizontal tangent
+    (z cross n) and v along z, so the texture neither stretches with height
+    nor shears across a planar side face. `scale` is meters per texture tile.
+    """
+    v = mesh.vertices
+    uv = np.zeros((len(v), 2))
+    corners = mesh.faces.ravel()
+    fn = np.repeat(mesh.face_normals, 3, axis=0)  # per-corner face normal
+    top = np.abs(fn[:, 2]) > 0.5
+    uv[corners[top]] = v[corners[top]][:, :2] / scale
+    side = ~top
+    tangent = np.stack([-fn[side, 1], fn[side, 0]], axis=1)
+    sv = v[corners[side]]
+    uv[corners[side], 0] = (sv[:, :2] * tangent).sum(axis=1) / scale
+    uv[corners[side], 1] = sv[:, 2] / scale
+    return uv
+
+
 def entity_mesh(entity: Entity, purpose: str = "visual") -> trimesh.Trimesh:
-    """Extruded, world-frame, colored mesh for one entity."""
+    """Extruded, world-frame, colored (and optionally textured) mesh."""
     poly = Polygon(entity.local_polygon(purpose))
     mesh = trimesh.creation.extrude_polygon(poly, height=max(entity.height, 1e-3))
     x, y, yaw = entity.pose
     transform = trimesh.transformations.rotation_matrix(yaw, [0, 0, 1])
     transform[:3, 3] = [x, y, entity.z_offset]
-    mesh.apply_transform(transform)
     rgb = entity.color_rgb or DEFAULT_COLOR
+    if purpose == "visual" and entity.texture:
+        # UVs are computed in the local frame (before the pose transform) so
+        # the texture is pose-invariant; unmerge first because extrude_polygon
+        # shares vertices between caps and walls, which would conflict.
+        mesh.unmerge_vertices()
+        # One tile spans the full entity height so the pattern (shelf boards,
+        # vending panel) reads as a unit rather than tiling within the object.
+        scale = max(entity.height, 0.5)
+        img = texture_image(entity.texture, tuple(rgb), texture_seed(entity.id, entity.texture))
+        material = trimesh.visual.material.PBRMaterial(
+            baseColorTexture=img, roughnessFactor=0.9, metallicFactor=0.0
+        )
+        mesh.visual = trimesh.visual.TextureVisuals(uv=_prism_uv(mesh, scale), material=material)
+        mesh.apply_transform(transform)
+        return mesh
+    mesh.apply_transform(transform)
     rgba = np.array([*(int(c * 255) for c in rgb), 255], dtype=np.uint8)
     mesh.visual.face_colors = np.tile(rgba, (len(mesh.faces), 1))
     return mesh

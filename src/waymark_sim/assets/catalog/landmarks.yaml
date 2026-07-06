@@ -2,6 +2,7 @@
 # floor maps, and rendering. Colors are linear RGB in [0, 1].
 categories:
   wall:
+    texture: plaster
     height: 3.0
     color_rgb: [0.78, 0.76, 0.73]
     names: {en: wall, ja: 壁}
@@ -10,19 +11,23 @@ categories:
     color_rgb: [1.0, 0.0, 1.0]
     names: {en: barrier, ja: バリア}
   shelf:
+    texture: shelf
     height: 1.8
     color_rgb: [0.80, 0.78, 0.74]
     names: {en: shelf, ja: 棚}
   checkout:
+    texture: metal
     height: 1.1
     color_rgb: [0.70, 0.72, 0.76]
     names: {en: checkout counter, ja: レジ}
   fridge_case:
+    texture: panel
     height: 2.0
     color_rgb: [0.85, 0.88, 0.90]
     names: {en: fridge, ja: 冷蔵ケース}
     landmark: true
   vending_machine:
+    texture: panel
     height: 1.83
     names: {en: vending machine, ja: 自販機}
     landmark: true
@@ -32,21 +37,25 @@ categories:
       - {key: green, rgb: [0.10, 0.55, 0.25], names: {en: green, ja: 緑の}}
       - {key: white, rgb: [0.92, 0.92, 0.90], names: {en: white, ja: 白い}}
   atm:
+    texture: metal
     height: 1.6
     color_rgb: [0.35, 0.38, 0.42]
     names: {en: ATM, ja: ATM}
     landmark: true
   service_counter:
+    texture: wood
     height: 1.1
     color_rgb: [0.62, 0.50, 0.38]
     names: {en: service counter, ja: サービスカウンター}
     landmark: true
   cart_area:
+    texture: metal
     height: 1.0
     color_rgb: [0.55, 0.58, 0.62]
     names: {en: cart area, ja: カート置き場}
     landmark: true
   promo_bin:
+    texture: fabric
     height: 0.9
     names: {en: promo bin, ja: 特売ワゴン}
     landmark: true
@@ -55,35 +64,42 @@ categories:
       - {key: orange, rgb: [0.90, 0.50, 0.12], names: {en: orange, ja: オレンジの}}
       - {key: purple, rgb: [0.55, 0.30, 0.65], names: {en: purple, ja: 紫の}}
   plant:
+    texture: foliage
     height: 1.5
     color_rgb: [0.20, 0.45, 0.22]
     names: {en: potted plant, ja: 観葉植物}
     landmark: true
   # ---- mall ----
   store:
+    texture: facade
     height: 4.0
     color_rgb: [0.82, 0.79, 0.74]
     names: {en: store, ja: 店舗}
     landmark: true
   pillar:
+    texture: stone
     height: 4.5
     color_rgb: [0.72, 0.70, 0.67]
     names: {en: pillar, ja: 柱}
   bench:
+    texture: wood
     height: 0.45
     color_rgb: [0.48, 0.36, 0.26]
     names: {en: bench, ja: ベンチ}
     landmark: true
   planter:
+    texture: foliage
     height: 0.9
     color_rgb: [0.25, 0.50, 0.28]
     names: {en: planter, ja: 植栽}
   info_board:
+    texture: panel
     height: 2.2
     color_rgb: [0.25, 0.28, 0.33]
     names: {en: information board, ja: 案内板}
     landmark: true
   kiosk:
+    texture: panel
     height: 2.4
     names: {en: kiosk, ja: キオスク}
     landmark: true
@@ -93,20 +109,24 @@ categories:
       - {key: blue, rgb: [0.18, 0.35, 0.72], names: {en: blue, ja: 青い}}
   # ---- plaza ----
   building:
+    texture: facade
     height: 9.0
     color_rgb: [0.78, 0.74, 0.68]
     names: {en: building, ja: 建物}
   fountain:
+    texture: stone
     height: 1.2
     color_rgb: [0.55, 0.70, 0.80]
     names: {en: fountain, ja: 噴水}
     landmark: true
   statue:
+    texture: stone
     height: 3.0
     color_rgb: [0.50, 0.52, 0.55]
     names: {en: statue, ja: 銅像}
     landmark: true
   flower_bed:
+    texture: foliage
     height: 0.4
     names: {en: flower bed, ja: 花壇}
     landmark: true
@@ -116,14 +136,17 @@ categories:
       - {key: purple, rgb: [0.58, 0.35, 0.68], names: {en: purple, ja: 紫の}}
       - {key: white, rgb: [0.90, 0.90, 0.86], names: {en: white, ja: 白い}}
   tree:
+    texture: foliage
     height: 5.0
     color_rgb: [0.30, 0.42, 0.24]
     names: {en: tree, ja: 街路樹}
   street_lamp:
+    texture: metal
     height: 4.0
     color_rgb: [0.30, 0.32, 0.35]
     names: {en: street lamp, ja: 街灯}
   path:
+    texture: pavement
     height: 0.02
     color_rgb: [0.80, 0.78, 0.74]
     names: {en: path, ja: 舗装パス}

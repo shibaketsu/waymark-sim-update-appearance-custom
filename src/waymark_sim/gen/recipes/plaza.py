@@ -68,7 +68,12 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
 
     # -- paved paths (ground decals, non-collidable) ----------------------------------
     path_spec = cat.spec("path")
-    path_kw = dict(height=path_spec.height, color_rgb=path_spec.color_rgb, flags=_DECAL)
+    path_kw = dict(
+        height=path_spec.height,
+        color_rgb=path_spec.color_rgb,
+        texture=path_spec.texture,
+        flags=_DECAL,
+    )
     entities += [
         box_entity("path_ns", "path", (cx0, cy0, 0.0), 5.0, d - 4.0, **path_kw),
         box_entity("path_ew", "path", (cx0, cy0, 0.0), w - 4.0, 5.0, **path_kw),
@@ -100,6 +105,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 bw,
                 height=float(rng_layout.uniform(6.0, 12.0)),
                 color_rgb=(shade, shade * 0.97, shade * 0.9),
+                texture=bld.texture,
                 names=dict(bld.names),
             )
         )
@@ -115,6 +121,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
             height=fnt.height,
             names=dict(fnt.names),
             color_rgb=fnt.color_rgb,
+            texture=fnt.texture,
             is_landmark=True,
         )
     )
@@ -130,6 +137,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
             1.2,
             height=st.height,
             color_rgb=st.color_rgb,
+            texture=st.texture,
             names=dict(st.names),
             is_landmark=True,
         )
@@ -151,6 +159,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 3.0,
                 height=fb.height,
                 color_rgb=color.rgb,
+                texture=fb.texture,
                 names=dict(fb.names),
                 semantics={"color": color.key},
                 is_landmark=True,
@@ -171,6 +180,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
             2.0,
             height=kiosk.height,
             color_rgb=kcolor.rgb,
+            texture=kiosk.texture,
             names=dict(kiosk.names),
             semantics={"color": kcolor.key},
             is_landmark=True,
@@ -195,6 +205,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                     0.6,
                     height=tree.height,
                     color_rgb=tree.color_rgb,
+                    texture=tree.texture,
                 )
             )
             k += 1
@@ -209,6 +220,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 0.3,
                 height=lamp.height,
                 color_rgb=lamp.color_rgb,
+                texture=lamp.texture,
             )
         )
 
@@ -226,6 +238,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 1.6,
                 height=bench.height,
                 color_rgb=bench.color_rgb,
+                texture=bench.texture,
                 names=dict(bench.names),
                 is_landmark=(i == 0),  # one canonical bench landmark (others identical)
             )
