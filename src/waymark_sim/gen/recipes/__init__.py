@@ -30,4 +30,4 @@ def available_recipes() -> list[str]:
 
 
 # Import recipe modules so they register themselves.
-from waymark_sim.gen.recipes import supermarket  # noqa: E402, F401
+from waymark_sim.gen.recipes import mall, plaza, supermarket  # noqa: E402, F401

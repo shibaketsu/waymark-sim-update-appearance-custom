@@ -59,3 +59,71 @@ categories:
     color_rgb: [0.20, 0.45, 0.22]
     names: {en: potted plant, ja: 観葉植物}
     landmark: true
+  # ---- mall ----
+  store:
+    height: 4.0
+    color_rgb: [0.82, 0.79, 0.74]
+    names: {en: store, ja: 店舗}
+    landmark: true
+  pillar:
+    height: 4.5
+    color_rgb: [0.72, 0.70, 0.67]
+    names: {en: pillar, ja: 柱}
+  bench:
+    height: 0.45
+    color_rgb: [0.48, 0.36, 0.26]
+    names: {en: bench, ja: ベンチ}
+    landmark: true
+  planter:
+    height: 0.9
+    color_rgb: [0.25, 0.50, 0.28]
+    names: {en: planter, ja: 植栽}
+  info_board:
+    height: 2.2
+    color_rgb: [0.25, 0.28, 0.33]
+    names: {en: information board, ja: 案内板}
+    landmark: true
+  kiosk:
+    height: 2.4
+    names: {en: kiosk, ja: キオスク}
+    landmark: true
+    color_choices:
+      - {key: red, rgb: [0.80, 0.20, 0.18], names: {en: red, ja: 赤い}}
+      - {key: green, rgb: [0.15, 0.50, 0.30], names: {en: green, ja: 緑の}}
+      - {key: blue, rgb: [0.18, 0.35, 0.72], names: {en: blue, ja: 青い}}
+  # ---- plaza ----
+  building:
+    height: 9.0
+    color_rgb: [0.78, 0.74, 0.68]
+    names: {en: building, ja: 建物}
+  fountain:
+    height: 1.2
+    color_rgb: [0.55, 0.70, 0.80]
+    names: {en: fountain, ja: 噴水}
+    landmark: true
+  statue:
+    height: 3.0
+    color_rgb: [0.50, 0.52, 0.55]
+    names: {en: statue, ja: 銅像}
+    landmark: true
+  flower_bed:
+    height: 0.4
+    names: {en: flower bed, ja: 花壇}
+    landmark: true
+    color_choices:
+      - {key: red, rgb: [0.80, 0.25, 0.30], names: {en: red, ja: 赤い}}
+      - {key: yellow, rgb: [0.88, 0.78, 0.25], names: {en: yellow, ja: 黄色い}}
+      - {key: purple, rgb: [0.58, 0.35, 0.68], names: {en: purple, ja: 紫の}}
+      - {key: white, rgb: [0.90, 0.90, 0.86], names: {en: white, ja: 白い}}
+  tree:
+    height: 5.0
+    color_rgb: [0.30, 0.42, 0.24]
+    names: {en: tree, ja: 街路樹}
+  street_lamp:
+    height: 4.0
+    color_rgb: [0.30, 0.32, 0.35]
+    names: {en: street lamp, ja: 街灯}
+  path:
+    height: 0.02
+    color_rgb: [0.80, 0.78, 0.74]
+    names: {en: path, ja: 舗装パス}
