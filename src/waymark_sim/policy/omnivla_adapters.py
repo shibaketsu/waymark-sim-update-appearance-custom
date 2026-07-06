@@ -51,9 +51,14 @@ def uses_language(goal_modality: str) -> bool:
 def to_omnivla_goal_pose(goal_local: np.ndarray) -> np.ndarray:
     """Env `goal_local` [x_forward, y_left, dyaw] -> OmniVLA 4-vec.
 
-    OmniVLA encodes the relative goal as [dy/s, -dx/s, cos dyaw, sin dyaw]
-    with s = METRIC_WAYPOINT_SPACING, after clipping the distance to
-    GOAL_DIST_CLIP (run_omnivla.py lines 139-153).
+    OmniVLA encodes the relative goal as [forward/s, left/s, cos dyaw,
+    sin dyaw] with s = METRIC_WAYPOINT_SPACING, after clipping the distance
+    to GOAL_DIST_CLIP -- the same x-forward/y-left convention as the model's
+    waypoint output. Derivation from run_omnivla.py lines 127-153: the
+    "inverted compass" heading (-c) fed to rotate_to_local_frame differs from
+    the ENU yaw (pi/2 - c) by 90 deg, so rel_x/rel_y come out as right/
+    forward, and [rel_y/s, -rel_x/s] is therefore [forward/s, left/s]
+    (cross-checked against save_robot_behavior's plot axes).
     """
     dx, dy, dyaw = (float(v) for v in np.asarray(goal_local, dtype=np.float64))
     radius = float(np.hypot(dx, dy))
@@ -62,8 +67,8 @@ def to_omnivla_goal_pose(goal_local: np.ndarray) -> np.ndarray:
         dy *= GOAL_DIST_CLIP / radius
     return np.array(
         [
+            dx / METRIC_WAYPOINT_SPACING,
             dy / METRIC_WAYPOINT_SPACING,
-            -dx / METRIC_WAYPOINT_SPACING,
             np.cos(dyaw),
             np.sin(dyaw),
         ],

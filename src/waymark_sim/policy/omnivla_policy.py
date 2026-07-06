@@ -63,6 +63,10 @@ class OmniVLAPolicy:
         "language" | "image" | "pose" | "language+pose" | "image+pose".
     replan_every: run the 7B forward every N env steps; between replans the
         env's pure pursuit keeps following the last predicted waypoint chunk.
+    recovery_steps: on collision, back up for this many steps before
+        replanning (same escape behavior as AStarOracle; the model itself has
+        no recovery and otherwise deadlocks against the rollback collision
+        handling). 0 disables.
     """
 
     def __init__(
@@ -70,11 +74,13 @@ class OmniVLAPolicy:
         checkpoint: str | Path | None = None,
         goal_modality: str = "language",
         replan_every: int = 4,
+        recovery_steps: int = 5,
         device: str = "cuda",
     ):
         self.goal_modality = goal_modality
         self._modality_id_int = modality_id(goal_modality)  # validates early
         self.replan_every = max(1, int(replan_every))
+        self.recovery_steps = max(0, int(recovery_steps))
         checkpoint = resolve_checkpoint(checkpoint)
 
         # EGL must be initialized before torch touches CUDA (shared GPU).
@@ -183,8 +189,15 @@ class OmniVLAPolicy:
 
     def reset(self, obs: dict, info: dict) -> None:
         self._steps_since_replan = None
+        self._recover_left = 0
 
     def __call__(self, obs: dict, info: dict):
+        if self.recovery_steps and info.get("collision") and self._recover_left == 0:
+            self._recover_left = self.recovery_steps
+        if self._recover_left > 0:
+            self._recover_left -= 1
+            self._steps_since_replan = None  # force a fresh plan after backing up
+            return np.array([-0.3, 0.0], dtype=np.float32)
         if self._steps_since_replan is None or self._steps_since_replan >= self.replan_every:
             chunk = self.predict_waypoints(obs, info)
             self._steps_since_replan = 1
@@ -199,10 +212,12 @@ class OmniVLAPolicy:
         from PIL import Image
 
         current = Image.fromarray(np.asarray(obs["front_rgb"]))
-        if uses_image(self.goal_modality):
+        if uses_image(self.goal_modality) or "goal_rgb" in obs:
+            # The reference always feeds a real goal image; for non-image
+            # modalities the modality id masks it inside the model, but
+            # feeding the actual goal view matches the training distribution.
             goal_img = Image.fromarray(np.asarray(obs["goal_rgb"]))
         else:
-            # Reference feeds the current frame when the image goal is masked out.
             goal_img = current
         inst = to_language_instruction(
             info.get("instruction") or obs.get("instruction"),

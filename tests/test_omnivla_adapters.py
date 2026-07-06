@@ -13,19 +13,19 @@ from waymark_sim.policy.omnivla_adapters import (
 
 
 def test_goal_pose_one_meter_ahead():
-    # 1 m straight ahead, aligned yaw -> [dy/0.1, -dx/0.1, cos 0, sin 0]
+    # 1 m straight ahead, aligned yaw -> [forward/0.1, left/0.1, cos 0, sin 0]
     vec = to_omnivla_goal_pose(np.array([1.0, 0.0, 0.0]))
-    np.testing.assert_allclose(vec, [0.0, -10.0, 1.0, 0.0], atol=1e-6)
+    np.testing.assert_allclose(vec, [10.0, 0.0, 1.0, 0.0], atol=1e-6)
 
 
 def test_goal_pose_left_and_yaw():
     vec = to_omnivla_goal_pose(np.array([0.0, 2.0, np.pi / 2]))
-    np.testing.assert_allclose(vec, [20.0, 0.0, 0.0, 1.0], atol=1e-6)
+    np.testing.assert_allclose(vec, [0.0, 20.0, 0.0, 1.0], atol=1e-6)
 
 
 def test_goal_pose_distance_clip():
     vec = to_omnivla_goal_pose(np.array([100.0, 0.0, 0.0]))
-    np.testing.assert_allclose(vec[1], -300.0, atol=1e-4)  # clipped to 30 m / 0.1
+    np.testing.assert_allclose(vec[0], 300.0, atol=1e-4)  # clipped to 30 m / 0.1
 
 
 def test_modality_ids_match_reference_table():
