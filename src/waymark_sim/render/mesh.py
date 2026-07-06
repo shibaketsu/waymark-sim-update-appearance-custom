@@ -1,0 +1,63 @@
+"""World -> trimesh meshes (shared by the viser viewer and the pyrender scene).
+
+The 2D footprints are the single source of truth; 3D geometry is derived by
+extruding them to the entity height.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import trimesh
+from shapely.geometry import Polygon
+
+from waymark_sim.core.types import Entity, World
+
+DEFAULT_COLOR = (0.65, 0.65, 0.65)
+
+
+def entity_mesh(entity: Entity, purpose: str = "visual") -> trimesh.Trimesh:
+    """Extruded, world-frame, colored mesh for one entity."""
+    poly = Polygon(entity.local_polygon(purpose))
+    mesh = trimesh.creation.extrude_polygon(poly, height=max(entity.height, 1e-3))
+    x, y, yaw = entity.pose
+    transform = trimesh.transformations.rotation_matrix(yaw, [0, 0, 1])
+    transform[:3, 3] = [x, y, entity.z_offset]
+    mesh.apply_transform(transform)
+    rgb = entity.color_rgb or DEFAULT_COLOR
+    rgba = np.array([*(int(c * 255) for c in rgb), 255], dtype=np.uint8)
+    mesh.visual.face_colors = np.tile(rgba, (len(mesh.faces), 1))
+    return mesh
+
+
+def world_meshes(world: World, purpose: str = "visual") -> dict[str, trimesh.Trimesh]:
+    """Meshes for all camera-visible entities, keyed by entity id."""
+    return {
+        e.id: entity_mesh(e, purpose)
+        for e in world.entities
+        if e.flags.camera_visible and e.height > 0.001
+    }
+
+
+def ground_mesh(world: World, color=(0.85, 0.83, 0.78)) -> trimesh.Trimesh:
+    xmin, ymin, xmax, ymax = world.bounds
+    mesh = trimesh.creation.box(
+        extents=[xmax - xmin + 2.0, ymax - ymin + 2.0, 0.05],
+        transform=trimesh.transformations.translation_matrix(
+            [(xmin + xmax) / 2, (ymin + ymax) / 2, -0.025]
+        ),
+    )
+    rgba = np.array([*(int(c * 255) for c in color), 255], dtype=np.uint8)
+    mesh.visual.face_colors = np.tile(rgba, (len(mesh.faces), 1))
+    return mesh
+
+
+def robot_mesh(radius: float, color=(0.12, 0.35, 0.75)) -> trimesh.Trimesh:
+    """Cylinder with a nose wedge marking +x (forward)."""
+    body = trimesh.creation.cylinder(radius=radius, height=0.35)
+    body.apply_translation([0, 0, 0.175])
+    nose = trimesh.creation.box(extents=[radius * 1.2, radius * 0.35, 0.1])
+    nose.apply_translation([radius * 0.7, 0, 0.4])
+    mesh = trimesh.util.concatenate([body, nose])
+    rgba = np.array([*(int(c * 255) for c in color), 255], dtype=np.uint8)
+    mesh.visual.face_colors = np.tile(rgba, (len(mesh.faces), 1))
+    return mesh

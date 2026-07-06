@@ -33,6 +33,7 @@ waymark-sim = { path = ".", editable = true }
 numpy = "<2"
 trimesh = "*"
 py-opencv = "*" # fisheye postprocess remap
+mapbox_earcut = ">=1.0.3,<2"
 
 [feature.render.pypi-dependencies]
 pyrender = ">=0.1.45"
