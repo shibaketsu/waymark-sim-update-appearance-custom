@@ -97,7 +97,11 @@ oracle-eval = { cmd = "python scripts/run_oracle_eval.py", clean-env = true }
 render-preview = { cmd = "python scripts/render_preview.py", clean-env = true }
 
 [feature.ros.tasks]
-test-ros = { cmd = "pytest -m ros tests/ros", clean-env = true }
-bridge = { cmd = "python scripts/ros/run_bridge.py", clean-env = true }
-nav2 = { cmd = "ros2 launch scripts/ros/nav2_min.launch.py", clean-env = true }
+# ROS Jazzy's launch_testing pytest plugins are incompatible with pytest>=8;
+# disable all entry-point plugin autoloading in the ros test run.
+test-ros = { cmd = "pytest -m ros tests/ros", clean-env = true, env = { PYTEST_DISABLE_PLUGIN_AUTOLOAD = "1" } }
+# ROS_DOMAIN_ID=42 isolates waymark-sim DDS traffic from other ROS stacks
+# running on the same machine (e.g. another workspace's Nav2 on domain 0).
+bridge = { cmd = "python scripts/ros/run_bridge.py", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
+nav2 = { cmd = "ros2 launch scripts/ros/nav2_min.launch.py", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
 export-ros-map = { cmd = "python scripts/export_ros_map.py", clean-env = true }
