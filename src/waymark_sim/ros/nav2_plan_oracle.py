@@ -8,7 +8,6 @@ Same policy(obs, info) -> action interface as the pure-Python oracle.
 from __future__ import annotations
 
 import numpy as np
-import rclpy
 from nav2_msgs.action import ComputePathToPose
 from rclpy.action import ActionClient
 

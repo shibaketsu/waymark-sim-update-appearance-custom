@@ -1,6 +1,12 @@
+import importlib.util
+
 import pytest
 
 from waymark_sim.core.types import GoalSpec, PolygonSpec, World
+
+# tests/ros needs rclpy; skip collection entirely outside the ros env.
+if importlib.util.find_spec("rclpy") is None:
+    collect_ignore = ["ros"]
 from waymark_sim.core.world_index import WorldGeometryIndex
 from waymark_sim.gen.common import box_entity, perimeter_walls
 

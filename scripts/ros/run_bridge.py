@@ -39,7 +39,9 @@ def save_path_overlay(env, paths: dict[str, np.ndarray], out_path: Path) -> None
     xmin, ymin = grid.origin[0], grid.origin[1]
     extent = (xmin, xmin + grid.width * grid.resolution, ymin, ymin + grid.height * grid.resolution)
     ax.imshow(grid.free_mask(), origin="lower", extent=extent, cmap="gray")
-    for (label, path), color in zip(paths.items(), ("tab:orange", "tab:blue", "tab:green")):
+    for (label, path), color in zip(
+        paths.items(), ("tab:orange", "tab:blue", "tab:green"), strict=False
+    ):
         if path is not None and len(path) > 1:
             ax.plot(path[:, 0], path[:, 1], "-", color=color, lw=2, label=label)
     ax.plot(*env.true_pose[:2], "cs", ms=8)

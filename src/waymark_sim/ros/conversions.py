@@ -23,7 +23,7 @@ from waymark_sim.maps.occupancy import OccupancyGrid
 
 def to_time_msg(t: float) -> TimeMsg:
     sec = int(t)
-    return TimeMsg(sec=sec, nanosec=int(round((t - sec) * 1e9)))
+    return TimeMsg(sec=sec, nanosec=round((t - sec) * 1e9))
 
 
 def yaw_to_quat(yaw: float) -> Quaternion:

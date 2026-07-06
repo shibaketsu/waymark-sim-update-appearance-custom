@@ -37,6 +37,12 @@ class SimBridge(Node):
         super().__init__(node_name)
         self.env = env
         self._steps = 0
+        # Anchor sim time to the wall clock at startup: consecutive bridge
+        # runs then never move ROS time backwards, which would poison the TF
+        # buffers of long-running Nav2 nodes (TF_OLD_DATA).
+        import time as _time
+
+        self._t0 = _time.time()
         self._last_cmd = np.zeros(2, dtype=np.float32)
         self._last_action = np.zeros(2, dtype=np.float32)
 
@@ -47,7 +53,9 @@ class SimBridge(Node):
         self.pub_scan = self.create_publisher(LaserScan, "/scan", 10)
         self.tf_broadcaster = TransformBroadcaster(self)
         self.static_broadcaster = StaticTransformBroadcaster(self)
-        self.create_subscription(Twist, "/cmd_vel", self._on_cmd_vel, 10)
+        # depth=1: only the newest command matters; a deeper queue would build
+        # a constant control delay (we consume via spin, not a callback thread).
+        self.create_subscription(Twist, "/cmd_vel", self._on_cmd_vel, 1)
 
         self.publish_static()
         self.publish_map()
@@ -57,7 +65,7 @@ class SimBridge(Node):
 
     @property
     def sim_time(self) -> float:
-        return self._steps * self.env.sim_config.control_dt
+        return self._t0 + self._steps * self.env.sim_config.control_dt
 
     # -- callbacks -------------------------------------------------------------------
 
@@ -101,5 +109,8 @@ class SimBridge(Node):
         self.publish_state()
         return result
 
-    def spin_some(self, budget_s: float = 0.0) -> None:
-        rclpy.spin_once(self, timeout_sec=budget_s)
+    def spin_some(self, budget_s: float = 0.0, max_callbacks: int = 32) -> None:
+        """Process all pending callbacks (each spin_once handles at most one)."""
+        for _ in range(max_callbacks):
+            rclpy.spin_once(self, timeout_sec=budget_s)
+            budget_s = 0.0

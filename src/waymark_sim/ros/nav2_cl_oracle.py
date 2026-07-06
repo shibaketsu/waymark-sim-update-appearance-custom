@@ -13,7 +13,6 @@ sim-time-based control loop keeps up with the sim clock.
 from __future__ import annotations
 
 import numpy as np
-import rclpy
 from nav2_msgs.action import FollowPath
 from rclpy.action import ActionClient
 
@@ -26,6 +25,7 @@ class Nav2ClosedLoopOracle(Nav2PlanOracle):
         super().__init__(bridge, v_max=v_max)
         self.follow_client = ActionClient(bridge, FollowPath, "follow_path")
         self._follow_handle = None
+        self._recovery = 0
 
     def reset(self, obs: dict, info: dict) -> None:
         path = self.request_path()
@@ -44,16 +44,54 @@ class Nav2ClosedLoopOracle(Nav2PlanOracle):
         goal_msg.controller_id = "FollowPath"
         goal_msg.goal_checker_id = "general_goal_checker"
 
-        send_future = self.follow_client.send_goal_async(goal_msg)
-        rclpy.spin_until_future_complete(self.bridge, send_future, timeout_sec=10.0)
-        self._follow_handle = send_future.result()
-        if self._follow_handle is None or not self._follow_handle.accepted:
-            self.bridge.get_logger().error("follow_path goal rejected")
-            self._follow_handle = None
+        # The controller_server can still be mid lifecycle-activation (its
+        # local costmap waits for our TF); rejected goals are retried while
+        # idle-stepping keeps sim time (and thus Nav2's loops) moving.
+        for attempt in range(30):
+            handle = self._wait_future(self.follow_client.send_goal_async(goal_msg), 10.0)
+            if handle is not None and handle.accepted:
+                self._follow_handle = handle
+                return
+            self.bridge.get_logger().warn(f"follow_path goal rejected (attempt {attempt})")
+            for _ in range(5):
+                self._idle_step()
+        self.bridge.get_logger().error("follow_path goal rejected repeatedly")
+        self._follow_handle = None
 
     def __call__(self, obs: dict, info: dict) -> np.ndarray:
+        # Recovery: back away from a collision, then replan + refollow.
+        if self._recovery > 0:
+            self._recovery -= 1
+            if self._recovery == 0:
+                self.reset(obs, info)
+            return np.array([-0.3, 0.0], dtype=np.float32)
+
+        if self._follow_handle is None or self._aborted():
+            # Controller gave up (e.g. progress checker) or we collided:
+            # do not keep pushing the last command into the obstacle.
+            if info.get("collision") or self._aborted():
+                self._follow_handle = None
+                self._recovery = 5
+                return np.array([-0.3, 0.0], dtype=np.float32)
+            return np.zeros(2, dtype=np.float32)
+
+        if info.get("collision"):
+            self.cancel()
+            self._recovery = 5
+            return np.array([-0.3, 0.0], dtype=np.float32)
+
         # Nav2 computes /cmd_vel from /odom + /tf that the bridge publishes.
         return self.bridge.last_cmd_vel
+
+    def _aborted(self) -> bool:
+        if self._follow_handle is None:
+            return False
+        from action_msgs.msg import GoalStatus
+
+        return self._follow_handle.status in (
+            GoalStatus.STATUS_ABORTED,
+            GoalStatus.STATUS_CANCELED,
+        )
 
     def cancel(self) -> None:
         if self._follow_handle is not None:

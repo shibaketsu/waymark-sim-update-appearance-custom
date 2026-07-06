@@ -3,8 +3,8 @@ import os
 # Isolate DDS traffic per test process (must be set before rclpy.init).
 os.environ.setdefault("ROS_DOMAIN_ID", str(30 + os.getpid() % 70))
 
-import numpy as np  # noqa: E402
-import pytest  # noqa: E402
+import numpy as np
+import pytest
 
 pytestmark = pytest.mark.ros
 

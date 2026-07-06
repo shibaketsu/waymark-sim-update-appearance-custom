@@ -105,3 +105,4 @@ test-ros = { cmd = "pytest -m ros tests/ros", clean-env = true, env = { PYTEST_D
 bridge = { cmd = "python scripts/ros/run_bridge.py", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
 nav2 = { cmd = "ros2 launch scripts/ros/nav2_min.launch.py", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
 export-ros-map = { cmd = "python scripts/export_ros_map.py", clean-env = true }
+nav2-eval = { cmd = "python scripts/ros/nav2_eval.py", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
