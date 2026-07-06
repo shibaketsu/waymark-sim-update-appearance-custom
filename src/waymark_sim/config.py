@@ -22,6 +22,30 @@ class SimConfig:
 
 
 @dataclass(frozen=True)
+class ObsConfig:
+    """Which keys appear in the observation dict. Key names and formats are
+    fixed by the schema; this only selects the subset. Camera keys require a
+    renderer (render_config is not None)."""
+
+    lidar: bool = True
+    pose: bool = True
+    goal_local: bool = True
+    front_rgb: bool = False
+    goal_rgb: bool = False
+    third_rgb: bool = False
+    topdown_rgb: bool = False
+    floor_map_rgb: bool = False
+    floor_map_semantic: bool = False
+    instruction: bool = False
+    collision: bool = False
+
+    CAMERA_KEYS = ("front_rgb", "goal_rgb", "third_rgb", "topdown_rgb")
+
+    def camera_keys_enabled(self) -> list[str]:
+        return [k for k in self.CAMERA_KEYS if getattr(self, k)]
+
+
+@dataclass(frozen=True)
 class LidarConfig:
     """Beam angles are angle_min + i * angle_increment for i in [0, num_beams).
 
