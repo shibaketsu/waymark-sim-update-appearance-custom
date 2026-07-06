@@ -1,0 +1,12 @@
+# Floor map drawing style.
+background: "#e9e5dd" # outside walls / non-navigable
+floor: "#fbfaf6" # navigable space
+wall: "#5a5751"
+outline: "#3f3d39"
+outline_width: 0.4
+label_color: "#26241f"
+label_size: 6.0
+region_label_color: "#9b958a"
+region_label_size: 7.0
+spawn_color: "#2e6fbd"
+goal_color: "#c8382e"
