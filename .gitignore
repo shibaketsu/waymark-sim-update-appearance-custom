@@ -219,3 +219,6 @@ __marimo__/
 
 # waymark-sim artifacts
 out/
+
+# OmniVLA checkpoints (~16 GB; fetch with `pixi run -e omnivla omnivla-download`)
+checkpoints/

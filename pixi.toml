@@ -61,6 +61,38 @@ ruff = "*"
 pytest = "*"
 
 # ---------------------------------------------------------------------------
+# omnivla: 7B OmniVLA (OpenVLA-OFT) inference. Own solve-group; includes the
+# render feature because the policy consumes front_rgb/goal_rgb. Only the
+# inference deps are installed -- third_party/OmniVLA's training extras
+# (tensorflow, dlimp, wandb, ...) are deliberately NOT; the policy loader
+# skips the prismatic package __init__s that would import them.
+# transformers MUST be the moojink OpenVLA-OFT fork (bidirectional attention
+# over action tokens for parallel decoding); rev pinned for reproducibility.
+# ---------------------------------------------------------------------------
+[feature.omnivla.system-requirements]
+cuda = "12"
+
+[feature.omnivla.dependencies]
+numpy = "1.26.*" # OmniVLA pin; also satisfies render's numpy<2
+
+[feature.omnivla.pypi-dependencies]
+torch = "==2.2.0" # cu121 wheel; first torch release with cp312 support
+torchvision = "==0.17.0"
+transformers = { git = "https://github.com/moojink/transformers-openvla-oft.git", rev = "bc339d9ad707454c0c115970db43c260067c61ab" }
+tokenizers = "==0.19.1"
+timm = "==0.9.10"
+peft = "==0.11.1"
+accelerate = ">=0.25.0"
+einops = "*"
+huggingface-hub = "*"
+
+[feature.omnivla.tasks]
+omnivla-download = { cmd = "python scripts/download_omnivla.py", clean-env = true }
+omnivla-smoke = { cmd = "python scripts/omnivla_smoke.py", clean-env = true }
+omnivla-eval = { cmd = "python scripts/run_omnivla_eval.py", clean-env = true }
+test-omnivla = { cmd = "pytest -m omnivla", clean-env = true }
+
+# ---------------------------------------------------------------------------
 # ros: ROS 2 Jazzy via RoboStack. Never source a system ROS alongside this.
 # ---------------------------------------------------------------------------
 [feature.ros]
@@ -76,6 +108,7 @@ ros-jazzy-rviz2 = "*"
 [environments]
 default = { features = ["render", "viz", "dev"], solve-group = "sim" }
 ros = { features = ["ros", "dev"], solve-group = "ros" }
+omnivla = { features = ["render", "omnivla", "dev"], solve-group = "omnivla" }
 
 # ---------------------------------------------------------------------------
 # tasks
@@ -88,7 +121,7 @@ ros = { features = ["ros", "dev"], solve-group = "ros" }
 format = { cmd = "ruff format .", clean-env = true }
 format-check = { cmd = "ruff format --check .", clean-env = true }
 lint = { cmd = "ruff check .", clean-env = true }
-test = { cmd = "pytest -m 'not ros'", clean-env = true }
+test = { cmd = "pytest -m 'not ros and not omnivla'", clean-env = true }
 check-hooks = { depends-on = ["format-check", "lint", "test"] }
 gen-maps = { cmd = "python scripts/gen_floormaps.py", clean-env = true }
 gen-world = { cmd = "python scripts/gen_world.py", clean-env = true }

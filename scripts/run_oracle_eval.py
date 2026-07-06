@@ -72,11 +72,21 @@ def save_trajectory_png(env: WaymarkEnv, episode: dict, path: Path) -> None:
     plt.close(fig)
 
 
-def evaluate(recipes: list[str], n_seeds: int, out_dir: Path, save_all: bool = False) -> dict:
+def evaluate(
+    recipes: list[str],
+    n_seeds: int,
+    out_dir: Path,
+    save_all: bool = False,
+    env_factory=None,
+    policy_factory=None,
+) -> dict:
+    """Closed-loop eval; the default factories reproduce the A* oracle setup."""
+    env_factory = env_factory or (lambda recipe: WaymarkEnv(recipe=recipe))
+    policy_factory = policy_factory or (lambda env: AStarOracle(env))
     report: dict = {"recipes": {}}
     for recipe in recipes:
-        env = WaymarkEnv(recipe=recipe)
-        policy = AStarOracle(env)
+        env = env_factory(recipe)
+        policy = policy_factory(env)
         episodes = []
         for seed in range(n_seeds):
             ep = run_episode(env, policy, seed)
