@@ -44,7 +44,9 @@ class VizServer:
             self.mode_dropdown = gui.add_dropdown(
                 "mode", options=("idle", "oracle", "teleop"), initial_value="idle"
             )
-            self.teleop_v = gui.add_slider("v [m/s]", min=-0.5, max=1.0, step=0.05, initial_value=0.0)
+            self.teleop_v = gui.add_slider(
+                "v [m/s]", min=-0.5, max=1.0, step=0.05, initial_value=0.0
+            )
             self.teleop_w = gui.add_slider(
                 "omega [rad/s]", min=-1.5, max=1.5, step=0.05, initial_value=0.0
             )

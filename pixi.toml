@@ -34,9 +34,15 @@ numpy = "<2"
 trimesh = "*"
 py-opencv = "*" # fisheye postprocess remap
 mapbox_earcut = ">=1.0.3,<2"
+libopengl = ">=1.7.0,<2"
 
 [feature.render.pypi-dependencies]
 pyrender = ">=0.1.45"
+
+# pyrender hard-pins PyOpenGL==3.1.0 (2014), which is broken on Python 3.12
+# (ctypes array handlers fail in glGenTextures). Override to a modern build.
+[feature.render.pypi-options]
+dependency-overrides = { pyopengl = "==3.1.6" }
 
 [feature.render.activation.env]
 PYOPENGL_PLATFORM = "egl"

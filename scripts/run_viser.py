@@ -32,7 +32,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--speed", type=float, default=1.0, help="realtime factor")
     parser.add_argument("--record", type=str, default=None)
-    parser.add_argument("--max-steps", type=int, default=0, help="exit after N steps (0=run forever)")
+    parser.add_argument(
+        "--max-steps", type=int, default=0, help="exit after N steps (0=run forever)"
+    )
     parser.add_argument("--autopilot", action="store_true", help="start in oracle mode")
     args = parser.parse_args()
 
@@ -80,7 +82,7 @@ def main() -> None:
             else:
                 action = np.zeros(2, dtype=np.float32)
 
-            obs, _, terminated, truncated, info = env.step(action)
+            obs, _, _terminated, _truncated, info = env.step(action)
             poses.append(env.true_pose)
             actions.append(np.asarray(action, dtype=np.float32))
             steps += 1
