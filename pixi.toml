@@ -1,0 +1,96 @@
+[workspace]
+name = "waymark-sim"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+# ---------------------------------------------------------------------------
+# Base: sim core dependencies, shared by every environment (including ros).
+# The sim core (waymark_sim.core/gen/maps/env/oracle) must only use APIs that
+# work under both numpy 1.x (default env) and numpy 2.x (ros env).
+# Python is pinned to 3.12 to match robostack-jazzy builds (np2py312).
+# ---------------------------------------------------------------------------
+[dependencies]
+python = "3.12.*"
+numpy = "*"
+scipy = "*"
+shapely = ">=2.0"
+networkx = ">=3"
+pyyaml = "*"
+scikit-image = "*"
+matplotlib-base = "*"
+pillow = "*"
+gymnasium = ">=1.0"
+
+[pypi-dependencies]
+waymark-sim = { path = ".", editable = true }
+
+# ---------------------------------------------------------------------------
+# render: pyrender + EGL offscreen rendering (default env only)
+# numpy<2 because pyrender 0.1.45 uses np.infty (removed in numpy 2).
+# The ros env is unaffected (separate solve-group, no render feature).
+# ---------------------------------------------------------------------------
+[feature.render.dependencies]
+numpy = "<2"
+trimesh = "*"
+py-opencv = "*" # fisheye postprocess remap
+
+[feature.render.pypi-dependencies]
+pyrender = ">=0.1.45"
+
+[feature.render.activation.env]
+PYOPENGL_PLATFORM = "egl"
+
+# ---------------------------------------------------------------------------
+# viz: browser visualization (viser API moves fast -> pinned via pixi.lock)
+# ---------------------------------------------------------------------------
+[feature.viz.pypi-dependencies]
+viser = "*"
+
+# ---------------------------------------------------------------------------
+# dev: format / lint / test
+# ---------------------------------------------------------------------------
+[feature.dev.dependencies]
+ruff = "*"
+pytest = "*"
+
+# ---------------------------------------------------------------------------
+# ros: ROS 2 Jazzy via RoboStack. Never source a system ROS alongside this.
+# ---------------------------------------------------------------------------
+[feature.ros]
+channels = [{ channel = "https://prefix.dev/robostack-jazzy", priority = 1 }]
+
+[feature.ros.dependencies]
+ros-jazzy-ros-base = "*"
+ros-jazzy-navigation2 = "*"
+ros-jazzy-nav2-bringup = "*"
+ros-jazzy-tf-transformations = "*"
+ros-jazzy-rviz2 = "*"
+
+[environments]
+default = { features = ["render", "viz", "dev"], solve-group = "sim" }
+ros = { features = ["ros", "dev"], solve-group = "ros" }
+
+# ---------------------------------------------------------------------------
+# tasks
+# All tasks use clean-env to shield the pixi environments from a system ROS
+# sourced in the user's shell (~/.bashrc sources /opt/ros/humble/setup.bash,
+# which leaks PYTHONPATH / AMENT_PREFIX_PATH / LD_LIBRARY_PATH and breaks
+# both pytest plugin discovery and the robostack-jazzy env).
+# ---------------------------------------------------------------------------
+[tasks]
+format = { cmd = "ruff format .", clean-env = true }
+format-check = { cmd = "ruff format --check .", clean-env = true }
+lint = { cmd = "ruff check .", clean-env = true }
+test = { cmd = "pytest -m 'not ros'", clean-env = true }
+check-hooks = { depends-on = ["format-check", "lint", "test"] }
+gen-maps = { cmd = "python scripts/gen_floormaps.py", clean-env = true }
+gen-world = { cmd = "python scripts/gen_world.py", clean-env = true }
+viser = { cmd = "python scripts/run_viser.py", clean-env = true }
+oracle-eval = { cmd = "python scripts/run_oracle_eval.py", clean-env = true }
+render-preview = { cmd = "python scripts/render_preview.py", clean-env = true }
+
+[feature.ros.tasks]
+test-ros = { cmd = "pytest -m ros tests/ros", clean-env = true }
+bridge = { cmd = "python scripts/ros/run_bridge.py", clean-env = true }
+nav2 = { cmd = "ros2 launch scripts/ros/nav2_min.launch.py", clean-env = true }
+export-ros-map = { cmd = "python scripts/export_ros_map.py", clean-env = true }

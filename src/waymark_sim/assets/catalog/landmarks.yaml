@@ -1,0 +1,61 @@
+# Asset catalog: category vocabulary shared by generation, instructions,
+# floor maps, and rendering. Colors are linear RGB in [0, 1].
+categories:
+  wall:
+    height: 3.0
+    color_rgb: [0.78, 0.76, 0.73]
+    names: {en: wall, ja: 壁}
+  barrier: # invisible collision-only entity (door openings etc.)
+    height: 2.0
+    color_rgb: [1.0, 0.0, 1.0]
+    names: {en: barrier, ja: バリア}
+  shelf:
+    height: 1.8
+    color_rgb: [0.80, 0.78, 0.74]
+    names: {en: shelf, ja: 棚}
+  checkout:
+    height: 1.1
+    color_rgb: [0.70, 0.72, 0.76]
+    names: {en: checkout counter, ja: レジ}
+  fridge_case:
+    height: 2.0
+    color_rgb: [0.85, 0.88, 0.90]
+    names: {en: fridge, ja: 冷蔵ケース}
+    landmark: true
+  vending_machine:
+    height: 1.83
+    names: {en: vending machine, ja: 自販機}
+    landmark: true
+    color_choices:
+      - {key: red, rgb: [0.82, 0.12, 0.12], names: {en: red, ja: 赤い}}
+      - {key: blue, rgb: [0.15, 0.35, 0.80], names: {en: blue, ja: 青い}}
+      - {key: green, rgb: [0.10, 0.55, 0.25], names: {en: green, ja: 緑の}}
+      - {key: white, rgb: [0.92, 0.92, 0.90], names: {en: white, ja: 白い}}
+  atm:
+    height: 1.6
+    color_rgb: [0.35, 0.38, 0.42]
+    names: {en: ATM, ja: ATM}
+    landmark: true
+  service_counter:
+    height: 1.1
+    color_rgb: [0.62, 0.50, 0.38]
+    names: {en: service counter, ja: サービスカウンター}
+    landmark: true
+  cart_area:
+    height: 1.0
+    color_rgb: [0.55, 0.58, 0.62]
+    names: {en: cart area, ja: カート置き場}
+    landmark: true
+  promo_bin:
+    height: 0.9
+    names: {en: promo bin, ja: 特売ワゴン}
+    landmark: true
+    color_choices:
+      - {key: yellow, rgb: [0.92, 0.80, 0.15], names: {en: yellow, ja: 黄色い}}
+      - {key: orange, rgb: [0.90, 0.50, 0.12], names: {en: orange, ja: オレンジの}}
+      - {key: purple, rgb: [0.55, 0.30, 0.65], names: {en: purple, ja: 紫の}}
+  plant:
+    height: 1.5
+    color_rgb: [0.20, 0.45, 0.22]
+    names: {en: potted plant, ja: 観葉植物}
+    landmark: true

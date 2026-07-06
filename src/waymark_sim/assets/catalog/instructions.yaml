@@ -1,0 +1,23 @@
+# Instruction templates. {ref} is a landmark reference built from the ref_*
+# patterns; the generator only emits references that identify exactly one
+# landmark in the world.
+langs:
+  en:
+    goto:
+      - "Go to {ref}."
+      - "Head to {ref}."
+      - "Navigate to {ref}."
+      - "Please go to {ref}."
+    ref_plain: "the {name}"
+    ref_colored: "the {color} {name}"
+    ref_region: "the {name} near the {region}"
+    ref_next_to: "the {name} next to {other}"
+  ja:
+    goto:
+      - "{ref}まで行ってください。"
+      - "{ref}に向かってください。"
+      - "{ref}まで移動してください。"
+    ref_plain: "{name}"
+    ref_colored: "{color}{name}"
+    ref_region: "{region}の近くの{name}"
+    ref_next_to: "{other}のそばの{name}"
