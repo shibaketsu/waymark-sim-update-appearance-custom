@@ -26,7 +26,14 @@ import numpy as np
 from shapely.geometry import box as shapely_box
 
 from waymark_sim.core.rng import named_rng
-from waymark_sim.core.types import Entity, EntityFlags, Region, World
+from waymark_sim.core.types import (
+    Entity,
+    EntityFlags,
+    GraphNodeSpec,
+    GraphSpec,
+    Region,
+    World,
+)
 from waymark_sim.gen.catalog import default_catalog
 from waymark_sim.gen.common import (
     box_entity,
@@ -324,6 +331,34 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
     )
     goals = [goal_in_front(e, robot_radius) for e in entities if e.is_landmark]
 
+    # -- structural nav graph hint: corridor grid ------------------------------------
+    # Verticals: west/east open corridors + every aisle center between shelf rows.
+    aisle_centers = [xb0 + aisle * (i + 0.5) + sd * i for i in range(n_rows + 1)]
+    xs = [2.5, *aisle_centers, w - 1.5]
+    y_south = (4.5 + y_lo) / 2  # between checkout row and shelf block
+    y_north = (y_hi + (d - t - 0.8)) / 2  # between shelf block and fridge faces
+    ys = [y_south, y_mid, y_north]
+    y_ent = 1.4  # entrance corridor, in front of checkouts/vending
+
+    nodes = [
+        GraphNodeSpec(id=f"h{ix}_{iy}", xy=(float(x), float(y)))
+        for ix, x in enumerate(xs)
+        for iy, y in enumerate(ys)
+    ]
+    nodes += [
+        GraphNodeSpec(id="e0", xy=(float(xs[0]), y_ent)),
+        GraphNodeSpec(id="e1", xy=(float(xs[-1]), y_ent)),
+    ]
+    edges: list[tuple[str, str]] = []
+    for ix in range(len(xs)):
+        for iy in range(len(ys) - 1):
+            edges.append((f"h{ix}_{iy}", f"h{ix}_{iy + 1}"))
+    for iy in range(len(ys)):
+        for ix in range(len(xs) - 1):
+            edges.append((f"h{ix}_{iy}", f"h{ix + 1}_{iy}"))
+    edges += [("e0", "e1"), ("e0", "h0_0"), ("e1", f"h{len(xs) - 1}_0")]
+    hint = GraphSpec(nodes=tuple(nodes), edges=tuple(edges))
+
     return World(
         schema_version=1,
         world_id="",  # filled by generate_world
@@ -337,4 +372,5 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
         spawn=spawn,
         goals=goals,
         robot_radius=robot_radius,
+        nav_graph_hint=hint,
     )
