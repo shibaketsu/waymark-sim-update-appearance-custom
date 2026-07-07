@@ -91,7 +91,7 @@ omnivla-download = { cmd = "python scripts/download_omnivla.py", clean-env = tru
 omnivla-smoke = { cmd = "python scripts/omnivla_smoke.py", clean-env = true }
 omnivla-eval = { cmd = "python scripts/run_omnivla_eval.py", clean-env = true }
 test-omnivla = { cmd = "pytest -m omnivla", clean-env = true }
-viser-omnivla = { cmd = "python scripts/run_viser.py --policy omnivla", clean-env = true }
+sim-omnivla = { cmd = "python scripts/run_sim.py --policy omnivla", clean-env = true }
 
 # ---------------------------------------------------------------------------
 # ros: ROS 2 Jazzy via RoboStack. Never source a system ROS alongside this.
@@ -112,7 +112,7 @@ ros-jazzy-rviz2 = "*"
 [feature.full.tasks]
 # Nav2's controller_server drives via /cmd_vel (closed loop); pass
 # --policy nav2-plan for the lighter global-plan-only variant.
-viser-nav2 = { cmd = "python scripts/run_viser.py --policy nav2-closed", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
+sim-nav2 = { cmd = "python scripts/run_sim.py --policy nav2-closed", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
 
 [environments]
 default = { features = ["render", "viz", "dev"], solve-group = "sim" }
@@ -135,7 +135,7 @@ test = { cmd = "pytest -m 'not ros and not omnivla'", clean-env = true }
 check-hooks = { depends-on = ["format-check", "lint", "test"] }
 gen-maps = { cmd = "python scripts/gen_floormaps.py", clean-env = true }
 gen-world = { cmd = "python scripts/gen_world.py", clean-env = true }
-viser = { cmd = "python scripts/run_viser.py", clean-env = true }
+sim = { cmd = "python scripts/run_sim.py", clean-env = true }
 oracle-eval = { cmd = "python scripts/run_oracle_eval.py", clean-env = true }
 render-preview = { cmd = "python scripts/render_preview.py", clean-env = true }
 

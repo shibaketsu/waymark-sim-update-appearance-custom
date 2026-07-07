@@ -11,9 +11,9 @@ from pathlib import Path
 
 import numpy as np
 
+from waymark_sim import runners
 from waymark_sim.env import WaymarkEnv
 from waymark_sim.gen.recipes import available_recipes
-from waymark_sim.oracle.astar_oracle import AStarOracle
 
 
 def run_episode(env: WaymarkEnv, policy, seed: int) -> dict:
@@ -81,8 +81,9 @@ def evaluate(
     policy_factory=None,
 ) -> dict:
     """Closed-loop eval; the default factories reproduce the A* oracle setup."""
-    env_factory = env_factory or (lambda recipe: WaymarkEnv(recipe=recipe))
-    policy_factory = policy_factory or (lambda env: AStarOracle(env))
+    # camera=False, lang=None, max_lin_vel=1.0 == the bare WaymarkEnv(recipe=recipe).
+    env_factory = env_factory or (lambda recipe: runners.make_env(recipe, camera=False, lang=None))
+    policy_factory = policy_factory or (lambda env: runners.make_policy("astar", env=env))
     report: dict = {"recipes": {}}
     for recipe in recipes:
         env = env_factory(recipe)

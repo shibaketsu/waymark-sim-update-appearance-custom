@@ -1,19 +1,25 @@
-"""Interactive browser visualization: teleop, click-to-goal, policy execution.
+"""Run the simulator with a chosen policy and viewer (composition root).
 
-    pixi run viser                                   # A* oracle (default env)
-    pixi run -e omnivla viser-omnivla                # OmniVLA drives
-    pixi run -e full viser-nav2                      # Nav2 global plan (start
+This wires the three decoupled concerns together: the simulator (WaymarkEnv),
+a policy (astar / omnivla / nav2-*), and the viser browser viewer.
+
+    pixi run sim                                     # A* oracle + viser (default env)
+    pixi run -e omnivla sim-omnivla                  # OmniVLA drives + viser
+    pixi run -e full sim-nav2                        # Nav2 controller + viser (start
                                                      #   `pixi run -e full nav2` first)
+    pixi run sim -- --headless --record traj.npz     # no viser, batch capture
 
-Modes (GUI dropdown): idle | <policy name> (drives to the current goal) |
-teleop (v/omega sliders).
+The viser browser viewer is on by default; --headless disables it (for
+--record or unattended runs). The Nav2 policies additionally run an in-process
+ROS bridge (publishes /clock /odom /scan /map /tf); to watch a Nav2 run in
+RViz, launch it in another terminal: `pixi run -e ros rviz` (goals set from
+either the viser floor click or RViz's 2D Goal Pose stay in sync).
 
+viser modes (GUI dropdown): idle | <policy name> (drives to the goal) | teleop.
 Clicking the floor sets a new goal (facing the approach direction) and
 activates the policy. All policies replan on goal change; goals set from
-outside (e.g. RViz's 2D Goal Pose via the bridge) are picked up too. The
-front camera is shown as a picture-in-picture image and the lidar as a point
-cloud (toggle in Control). The Language folder overrides the instruction for
-language-conditioned policies. `--record traj.npz` saves poses/actions.
+outside (RViz's 2D Goal Pose via the bridge) are picked up too. The Language
+folder overrides the instruction for language-conditioned policies.
 """
 
 from __future__ import annotations
@@ -25,76 +31,21 @@ import time
 
 import numpy as np
 
-from waymark_sim.config import ObsConfig, SimConfig
+from waymark_sim import runners
 from waymark_sim.env import WaymarkEnv
-from waymark_sim.viz.viser_app import VizServer
 
-POLICIES = ("astar", "omnivla", "nav2-plan", "nav2-closed")
-
-
-def make_env(args) -> WaymarkEnv:
-    camera = not args.no_camera
-    render_config = None
-    obs_config = ObsConfig()
-    if camera:
-        from waymark_sim.render.config import RenderConfig
-
-        obs_config = ObsConfig(front_rgb=True, goal_rgb=True, instruction=True)
-        render_config = RenderConfig()
-    # OmniVLA is trained/deployed at ~0.3-0.5 m/s (see run_omnivla_eval.py).
-    max_lin_vel = 0.5 if args.policy == "omnivla" else 1.0
-    return WaymarkEnv(
-        recipe=args.recipe,
-        obs_config=obs_config,
-        render_config=render_config,
-        sim_config=SimConfig(max_lin_vel=max_lin_vel),
-        lang="en",
-    )
-
-
-def make_policy(args, env: WaymarkEnv):
-    """Returns (policy, bridge); bridge is None outside the nav2 policies."""
-    if args.policy == "astar":
-        from waymark_sim.oracle.astar_oracle import AStarOracle
-
-        return AStarOracle(env), None
-    if args.policy == "omnivla":
-        from waymark_sim.policy import OmniVLAPolicy
-
-        policy = OmniVLAPolicy(
-            checkpoint=args.checkpoint,
-            goal_modality=args.goal_modality,
-            replan_every=args.replan_every,
-        )
-        return policy, None
-    # nav2-*: embed the ROS bridge in-process (full env: rclpy + viser).
-    import rclpy
-
-    from waymark_sim.ros.bridge import SimBridge
-
-    env.get_occupancy_grid().save_ros(args.export_map)
-    print(f"exported map to {args.export_map}/map.yaml (start Nav2: pixi run -e full nav2)")
-    rclpy.init()
-    bridge = SimBridge(env)
-    if args.policy == "nav2-plan":
-        from waymark_sim.ros.nav2_plan_oracle import Nav2PlanOracle
-
-        return Nav2PlanOracle(bridge), bridge
-    from waymark_sim.ros.nav2_cl_oracle import Nav2ClosedLoopOracle
-
-    return Nav2ClosedLoopOracle(bridge), bridge
+# Policies that steer via Nav2 need the in-process ROS bridge.
+NAV2_POLICIES = ("nav2-plan", "nav2-closed")
 
 
 def policy_path(policy, env: WaymarkEnv, active: bool) -> np.ndarray | None:
     """Path to draw in the viewer for the active policy."""
     if not active:
         return None
-    pursuit = getattr(policy, "pursuit", None) or env._pursuit
-    if pursuit.path is not None:
-        return pursuit.path
-    # Nav2ClosedLoopOracle: Nav2's controller drives (no in-sim pursuit);
-    # show the last global plan instead.
-    return getattr(policy, "last_path", None)
+    # Policies that own a plan expose it via planned_path; those that emit
+    # waypoint actions (OmniVLA) leave it None and rely on the env's pursuit.
+    path = policy.planned_path
+    return path if path is not None else env.active_path
 
 
 def scan_points(obs: dict, env: WaymarkEnv) -> np.ndarray | None:
@@ -119,7 +70,8 @@ def main() -> None:
     parser.add_argument("--recipe", default="supermarket")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--port", type=int, default=8080)
-    parser.add_argument("--policy", choices=POLICIES, default="astar")
+    parser.add_argument("--policy", choices=runners.POLICIES, default="astar")
+    parser.add_argument("--headless", action="store_true", help="disable the viser browser viewer")
     parser.add_argument("--goal-modality", default="pose", help="OmniVLA goal conditioning")
     parser.add_argument("--checkpoint", default=None, help="OmniVLA checkpoint dir")
     parser.add_argument("--replan-every", type=int, default=2, help="OmniVLA replan period")
@@ -133,30 +85,59 @@ def main() -> None:
     parser.add_argument("--autopilot", action="store_true", help="start with the policy active")
     args = parser.parse_args(argv)
 
-    env = make_env(args)
+    need_bridge = args.policy in NAV2_POLICIES
+
+    env = runners.make_env(args.recipe, camera=not args.no_camera, policy=args.policy)
     obs, info = env.reset(seed=args.seed)
-    policy, bridge = make_policy(args, env)
+
+    bridge = None
+    if need_bridge:
+        try:
+            bridge = runners.setup_ros_bridge(env, args.export_map)
+        except ModuleNotFoundError as exc:
+            sys.exit(
+                f"--policy {args.policy} needs the ros/full pixi env (rclpy not importable: {exc})"
+            )
+
+    policy = runners.make_policy(
+        args.policy,
+        env=env,
+        bridge=bridge,
+        checkpoint=args.checkpoint,
+        goal_modality=args.goal_modality,
+        replan_every=args.replan_every,
+    )
     policy.reset(obs, info)
 
-    viz = VizServer(env, port=args.port, policy_label=args.policy)
-    viz.seed_input.value = args.seed
-    viz.load_world()
-    if args.autopilot:
-        viz.mode_dropdown.value = args.policy
-    last_goal = tuple(env.goal.pose)
+    viz = None
+    if not args.headless:
+        from waymark_sim.viz.viser_app import VizServer
 
+        viz = VizServer(env, port=args.port, policy_label=args.policy)
+        viz.seed_input.value = args.seed
+        viz.load_world()
+        if args.autopilot:
+            viz.mode_dropdown.value = args.policy
+        print(f"viser running on http://localhost:{args.port} (policy: {args.policy})")
+        if bridge is not None:
+            print("RViz can attach too: pixi run -e ros rviz (2D Goal Pose to re-goal)")
+    else:
+        print(f"headless (policy: {args.policy})")
+        if bridge is not None:
+            print("bridge running; watch in RViz: pixi run -e ros rviz")
+
+    last_goal = tuple(env.goal.pose)
     poses, actions = [], []
     control_dt = env.sim_config.control_dt / max(args.speed, 1e-3)
     steps = 0
-    print(f"viser running on http://localhost:{args.port} (policy: {args.policy})")
 
     try:
         while True:
             if bridge is not None:
                 bridge.spin_some(0.0)
 
-            # -- drain viewer commands ----------------------------------------
-            while True:
+            # -- drain viewer commands (viser only) ---------------------------
+            while viz is not None:
                 try:
                     cmd = viz.commands.get_nowait()
                 except queue.Empty:
@@ -188,12 +169,18 @@ def main() -> None:
             # bridge /goal_pose -> env); mirror them and activate the policy.
             if tuple(env.goal.pose) != last_goal:
                 last_goal = tuple(env.goal.pose)
-                viz.update_goal()
-                viz.mode_dropdown.value = args.policy
+                if viz is not None:
+                    viz.update_goal()
+                    viz.mode_dropdown.value = args.policy
 
-            # -- pick action ----------------------------------------------------
-            mode = viz.mode
-            if viz.policy_active:
+            # -- pick action --------------------------------------------------
+            if viz is not None:
+                active = viz.policy_active
+                mode = viz.mode
+            else:
+                active, mode = True, args.policy  # headless/rviz: always driving
+
+            if active:
                 action = policy(obs, info)
             elif mode == "teleop":
                 action = viz.teleop_action()
@@ -207,20 +194,21 @@ def main() -> None:
                 actions.append(np.asarray(action, dtype=np.float32))
             steps += 1
 
-            # -- update viewer -----------------------------------------------------
-            viz.update_robot(env.true_pose)
-            viz.update_path(policy_path(policy, env, viz.policy_active))
-            viz.update_scan(scan_points(obs, env))
-            if "front_rgb" in obs:
-                viz.set_camera_image(obs["front_rgb"])
+            # -- update viewer ------------------------------------------------
             status = f"{mode} | d_goal={info['distance_to_goal']:.2f} m"
             if info["success"]:
                 status += "  SUCCESS"
-                if viz.policy_active:
+                if active and viz is not None:
                     viz.mode_dropdown.value = "idle"
             if info["collision"]:
                 status += "  COLLISION"
-            viz.set_status(status)
+            if viz is not None:
+                viz.update_robot(env.true_pose)
+                viz.update_path(policy_path(policy, env, active))
+                viz.update_scan(scan_points(obs, env))
+                if "front_rgb" in obs:
+                    viz.set_camera_image(obs["front_rgb"])
+                viz.set_status(status)
 
             if args.max_steps and steps >= args.max_steps:
                 break
@@ -231,8 +219,7 @@ def main() -> None:
         if args.record:
             np.savez_compressed(args.record, poses=np.asarray(poses), actions=np.asarray(actions))
             print(f"saved {args.record} ({len(poses)} steps)")
-        if hasattr(policy, "cancel"):
-            policy.cancel()
+        policy.cancel()
         if bridge is not None:
             import rclpy
 

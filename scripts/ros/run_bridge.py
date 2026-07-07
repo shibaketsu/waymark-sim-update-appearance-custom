@@ -25,8 +25,10 @@ from pathlib import Path
 import numpy as np
 import rclpy
 
-from waymark_sim.env import WaymarkEnv
-from waymark_sim.ros.bridge import SimBridge
+from waymark_sim import runners
+
+# run_bridge's --oracle names -> canonical runners.POLICIES names.
+ORACLE_TO_POLICY = {"astar": "astar", "plan": "nav2-plan", "closed_loop": "nav2-closed"}
 
 
 def save_path_overlay(env, paths: dict[str, np.ndarray], out_path: Path) -> None:
@@ -86,33 +88,17 @@ def main() -> None:
         args.oracle = "closed_loop" if args.interactive else "plan"
         print(f"oracle: {args.oracle} (default)")
 
-    env = WaymarkEnv(recipe=args.recipe)
+    env = runners.make_env(args.recipe, camera=False, lang=None)
     obs, info = env.reset(seed=args.seed)
-    env.get_occupancy_grid().save_ros(args.export_map)
-    print(f"exported map to {args.export_map}/map.yaml (start Nav2: pixi run -e ros nav2)")
+    bridge = runners.setup_ros_bridge(env, args.export_map)
 
-    rclpy.init()
-    bridge = SimBridge(env)
-
-    if args.oracle == "plan":
-        from waymark_sim.ros.nav2_plan_oracle import Nav2PlanOracle
-
-        oracle = Nav2PlanOracle(bridge)
-    elif args.oracle == "closed_loop":
-        from waymark_sim.ros.nav2_cl_oracle import Nav2ClosedLoopOracle
-
-        oracle = Nav2ClosedLoopOracle(bridge)
-        if args.realtime <= 0:
+    if args.oracle == "none":
+        oracle = None  # passthrough: whatever arrives on /cmd_vel drives
+    else:
+        oracle = runners.make_policy(ORACLE_TO_POLICY[args.oracle], env=env, bridge=bridge)
+        if args.oracle == "closed_loop" and args.realtime <= 0:
             print("closed_loop needs (near) real time; forcing --realtime 1.0")
             args.realtime = 1.0
-    elif args.oracle == "astar":
-        from waymark_sim.oracle.astar_oracle import AStarOracle
-
-        oracle = AStarOracle(env)
-    else:
-        oracle = None
-
-    if oracle is not None:
         oracle.reset(obs, info)
 
     if args.interactive:
@@ -157,8 +143,10 @@ def main() -> None:
     )
 
     paths = {"trajectory": np.asarray(trajectory)}
-    if oracle is not None and getattr(oracle, "last_path", None) is not None:
-        paths["nav2 path"] = oracle.last_path
+    # planned_path is the Nav2 global plan for the nav2 oracles (astar's would
+    # be its own A* path, so only draw it for the Nav2-driven runs).
+    if args.oracle in ("plan", "closed_loop") and oracle.planned_path is not None:
+        paths["nav2 path"] = oracle.planned_path
     sim_astar = (
         env.get_occupancy_grid()
         .inflated(env.robot_radius + 0.05)
@@ -167,7 +155,7 @@ def main() -> None:
     paths["sim A*"] = sim_astar
     save_path_overlay(env, paths, args.overlay)
 
-    if hasattr(oracle, "cancel"):
+    if oracle is not None:
         oracle.cancel()
     bridge.destroy_node()
     rclpy.shutdown()

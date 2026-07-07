@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from waymark_sim.oracle.base import BasePolicy
 from waymark_sim.policy._prismatic_loader import REPO_ROOT, install_prismatic
 from waymark_sim.policy.omnivla_adapters import (
     modality_id,
@@ -56,7 +57,7 @@ def _resume_step(checkpoint: Path) -> int:
     return steps[-1]
 
 
-class OmniVLAPolicy:
+class OmniVLAPolicy(BasePolicy):
     """`policy(obs, info) -> action` wrapper around OmniVLA.
 
     goal_modality: which goal conditioning the model receives --

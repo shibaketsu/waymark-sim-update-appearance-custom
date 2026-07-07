@@ -17,25 +17,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_oracle_eval import evaluate
-from waymark_sim.config import ObsConfig, SimConfig
+from waymark_sim import runners
 from waymark_sim.env import WaymarkEnv
 from waymark_sim.gen.recipes import available_recipes
 from waymark_sim.oracle.astar_oracle import AStarOracle
 from waymark_sim.policy.omnivla_adapters import GOAL_MODALITIES
-from waymark_sim.render.config import RenderConfig
 
 
 def make_env(recipe: str, max_lin_vel: float = 0.5) -> WaymarkEnv:
     # max_lin_vel 0.5: OmniVLA is trained/deployed at ~0.3-0.5 m/s; the
     # env's waypoint pure pursuit would otherwise consume the ~0.7 m chunk
     # at 1.0 m/s, far outside the model's operating regime.
-    return WaymarkEnv(
-        recipe=recipe,
-        obs_config=ObsConfig(front_rgb=True, goal_rgb=True, instruction=True),
-        render_config=RenderConfig(),
-        sim_config=SimConfig(max_lin_vel=max_lin_vel),
-        lang="en",  # OmniVLA is trained on English instructions
-    )
+    return runners.make_env(recipe, camera=True, max_lin_vel=max_lin_vel)
 
 
 def main() -> None:

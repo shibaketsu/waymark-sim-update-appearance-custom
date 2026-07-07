@@ -90,6 +90,12 @@ class Nav2ClosedLoopOracle(Nav2PlanOracle):
         # Nav2 computes /cmd_vel from /odom + /tf that the bridge publishes.
         return self.bridge.last_cmd_vel
 
+    @property
+    def planned_path(self) -> np.ndarray | None:
+        # The controller drives via /cmd_vel (no in-sim pursuit); show the
+        # last global plan instead.
+        return self.last_path
+
     def _aborted(self) -> bool:
         if self._follow_handle is None:
             return False

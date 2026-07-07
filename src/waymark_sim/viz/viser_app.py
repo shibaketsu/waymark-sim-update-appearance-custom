@@ -1,7 +1,7 @@
 """Browser visualization (viser): 3D mirror of the sim + interactive control.
 
 The viewer never touches the env directly. GUI callbacks and scene clicks
-push command dicts onto a queue; the sim loop (scripts/run_viser.py) drains
+push command dicts onto a queue; the sim loop (scripts/run_sim.py) drains
 the queue and applies them via env.apply_command / env.reset.
 """
 

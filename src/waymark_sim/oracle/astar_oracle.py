@@ -12,6 +12,7 @@ import numpy as np
 from waymark_sim.env.actions import PurePursuit
 from waymark_sim.env.waymark_env import WaymarkEnv
 from waymark_sim.maps.occupancy import OccupancyGrid
+from waymark_sim.oracle.base import BasePolicy
 
 STUCK_WINDOW = 25  # control steps
 STUCK_DISPLACEMENT = 0.05  # meters
@@ -42,7 +43,7 @@ def shortcut_path(grid: OccupancyGrid, path: np.ndarray) -> np.ndarray:
     return np.asarray(out)
 
 
-class AStarOracle:
+class AStarOracle(BasePolicy):
     def __init__(
         self,
         env: WaymarkEnv,
@@ -101,6 +102,10 @@ class AStarOracle:
 
         v, w = self.pursuit.command(pose)
         return np.array([v, w], dtype=np.float32)
+
+    @property
+    def planned_path(self) -> np.ndarray | None:
+        return self.pursuit.path
 
     # -- internals ----------------------------------------------------------------------
 

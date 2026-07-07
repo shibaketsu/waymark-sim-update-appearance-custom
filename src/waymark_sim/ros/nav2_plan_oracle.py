@@ -12,11 +12,12 @@ from nav2_msgs.action import ComputePathToPose
 from rclpy.action import ActionClient
 
 from waymark_sim.env.actions import PurePursuit
+from waymark_sim.oracle.base import BasePolicy
 from waymark_sim.ros.bridge import SimBridge
 from waymark_sim.ros.conversions import path_msg_to_array, pose_stamped
 
 
-class Nav2PlanOracle:
+class Nav2PlanOracle(BasePolicy):
     def __init__(self, bridge: SimBridge, lookahead: float = 0.5, v_max: float | None = None):
         self.bridge = bridge
         self.env = bridge.env
@@ -94,3 +95,7 @@ class Nav2PlanOracle:
             self._plan()
         v, w = self.pursuit.command(self.env.true_pose)
         return np.array([v, w], dtype=np.float32)
+
+    @property
+    def planned_path(self) -> np.ndarray | None:
+        return self.pursuit.path if self.pursuit.path is not None else self.last_path

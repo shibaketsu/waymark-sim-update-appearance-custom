@@ -56,9 +56,9 @@ obs, reward, terminated, truncated, info = env.step([0.5, 0.1])  # (v, omega)
 | `pixi run gen-world` | one world -> every artifact under `out/<world_id>/` |
 | `pixi run oracle-eval` | closed-loop A* oracle eval (success rate / SPL) |
 | `pixi run render-preview` | camera preview grid (pinhole/wide/fisheye x 4 views) |
-| `pixi run viser` | browser viewer: teleop, click-to-goal, policy execution |
-| `pixi run -e omnivla viser-omnivla` | browser viewer driven by OmniVLA |
-| `pixi run -e full viser-nav2` | browser viewer, Nav2 controller drives via `/cmd_vel` |
+| `pixi run sim` | sim + A* oracle + viser (`--policy ...`, `--headless` for batch) |
+| `pixi run -e omnivla sim-omnivla` | sim driven by OmniVLA + viser |
+| `pixi run -e full sim-nav2` | sim + Nav2 controller (drives via `/cmd_vel`) + viser |
 | `pixi run -e ros rviz` | RViz with the waymark config (2D Goal Pose -> bridge) |
 | `pixi run -e ros test-ros` | ROS conversion/bridge tests |
 | `pixi run -e ros nav2` | minimal Nav2 stack (map_server+planner+controller) |
@@ -106,14 +106,20 @@ picture-in-picture image in the sidebar.
 **A\* oracle** (default env):
 
 ```bash
-pixi run viser              # open http://localhost:8080, click the floor
+pixi run sim                # open http://localhost:8080, click the floor
 ```
+
+The viser browser viewer is on by default; `--headless` disables it (for
+`--record traj.npz` or unattended runs). To watch a **Nav2** run in RViz,
+launch `pixi run -e ros rviz` in another terminal — the Nav2 policies already
+run the ROS bridge that publishes `/map /scan /odom /tf` (see *Nav2 with RViz*
+below).
 
 **OmniVLA** (needs the checkpoint, see below; ~1 min model load):
 
 ```bash
-pixi run -e omnivla viser-omnivla                        # goal modality: pose
-pixi run -e omnivla viser-omnivla --goal-modality language+pose
+pixi run -e omnivla sim-omnivla                          # goal modality: pose
+pixi run -e omnivla sim-omnivla --goal-modality language+pose
 ```
 
 Clicked goals update `goal_local`/`goal_rgb` live, so `pose` / `image` goal
@@ -126,12 +132,12 @@ modalities, type your own instruction in the **Language** folder and press
 
 ```bash
 pixi run -e full nav2                     # terminal 1: Nav2 stack
-pixi run -e full viser-nav2               # terminal 2: bridge + viser
+pixi run -e full sim-nav2                  # terminal 2: bridge + viser
 # lighter variant: only the global plan from Nav2, tracked in-sim:
-pixi run -e full python scripts/run_viser.py --policy nav2-plan
+pixi run -e full sim -- --policy nav2-plan
 ```
 
-`viser-nav2` runs the full Nav2 closed loop: the controller_server
+`sim-nav2` runs the full Nav2 closed loop: the controller_server
 (RegulatedPurePursuit) publishes `/cmd_vel`, which the bridge feeds into the
 sim. It needs (near) real time and takes a few extra seconds to start
 (costmap/controller activation); `nav2-plan` fetches only the global plan and
@@ -150,7 +156,7 @@ The bridge subscribes to `/goal_pose` (what RViz's 2D Goal Pose publishes);
 both Nav2 oracles replan/refollow when the goal changes. `--interactive`
 keeps the episode alive after each SUCCESS so you can keep setting goals.
 
-RViz can also be **attached to a running `viser-nav2` session** (same
+RViz can also be **attached to a running `sim-nav2` session** (same
 `ROS_DOMAIN_ID=42`): launch `pixi run -e ros rviz` in another terminal to
 watch the same sim in both viewers — goals set from either RViz (2D Goal
 Pose) or the viser floor click drive the robot and stay in sync.
