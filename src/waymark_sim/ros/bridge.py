@@ -2,6 +2,7 @@
 
 Publishes  /clock /odom /scan /map /tf (+static map->odom, base_link->laser)
 Subscribes /cmd_vel (latest command is used as the next step's action)
+           /goal_pose (RViz "2D Goal Pose": re-goals the env interactively)
 
 Sim time = steps * control_dt; the bridge is the /clock source, so all Nav2
 nodes must run with use_sim_time: true. If the bridge stops stepping, ROS
@@ -12,7 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import OccupancyGrid as OccupancyGridMsg
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
@@ -25,6 +26,7 @@ from waymark_sim.env.waymark_env import WaymarkEnv
 from waymark_sim.ros.conversions import (
     occupancy_to_msg,
     odom_to_msg,
+    quat_to_yaw,
     scan_to_msg,
     tf_from_pose,
     to_time_msg,
@@ -56,6 +58,9 @@ class SimBridge(Node):
         # depth=1: only the newest command matters; a deeper queue would build
         # a constant control delay (we consume via spin, not a callback thread).
         self.create_subscription(Twist, "/cmd_vel", self._on_cmd_vel, 1)
+        # RViz "2D Goal Pose" tool: interactive re-goaling of the env. The
+        # Nav2 oracles detect the env.goal change and replan on their own.
+        self.create_subscription(PoseStamped, "/goal_pose", self._on_goal_pose, 1)
 
         self.publish_static()
         self.publish_map()
@@ -71,6 +76,11 @@ class SimBridge(Node):
 
     def _on_cmd_vel(self, msg: Twist) -> None:
         self._last_cmd = twist_to_action(msg)
+
+    def _on_goal_pose(self, msg: PoseStamped) -> None:
+        pose = [msg.pose.position.x, msg.pose.position.y, quat_to_yaw(msg.pose.orientation)]
+        self.env.apply_command({"type": "set_goal", "pose": pose})
+        self.get_logger().info(f"new goal from /goal_pose: ({pose[0]:.2f}, {pose[1]:.2f})")
 
     @property
     def last_cmd_vel(self) -> np.ndarray:

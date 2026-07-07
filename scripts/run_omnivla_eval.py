@@ -4,7 +4,7 @@ The 7B model is loaded once and reused across recipes; the env provides
 front_rgb / goal_rgb / instruction / goal_local per the policy's modality.
 
 Usage:
-    pixi run -e omnivla omnivla-eval -- --recipes supermarket mall plaza \
+    pixi run -e omnivla omnivla-eval --recipes supermarket mall plaza \
         --seeds 10 --goal-modality language
 """
 
@@ -39,6 +39,9 @@ def make_env(recipe: str, max_lin_vel: float = 0.5) -> WaymarkEnv:
 
 
 def main() -> None:
+    # pixi forwards a literal "--" separator into the script args; drop it
+    # (no positionals in this parser, so "--" carries no meaning here).
+    argv = [a for a in sys.argv[1:] if a != "--"]
     parser = argparse.ArgumentParser()
     parser.add_argument("--policy", choices=["omnivla", "oracle"], default="omnivla")
     parser.add_argument("--goal-modality", choices=GOAL_MODALITIES, default="language")
@@ -49,7 +52,7 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=10)
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--save-all", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     recipes = args.recipes or available_recipes()
     out = args.out or Path(f"out/eval_omnivla/{args.goal_modality.replace('+', '_')}")

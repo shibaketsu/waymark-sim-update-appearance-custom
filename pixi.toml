@@ -25,12 +25,12 @@ gymnasium = ">=1.0"
 waymark-sim = { path = ".", editable = true }
 
 # ---------------------------------------------------------------------------
-# render: pyrender + EGL offscreen rendering (default env only)
-# numpy<2 because pyrender 0.1.45 uses np.infty (removed in numpy 2).
-# The ros env is unaffected (separate solve-group, no render feature).
+# render: pyrender + EGL offscreen rendering
+# pyrender 0.1.45 uses np.infty (removed in numpy 2); render/_gl.py shims it
+# back before importing pyrender, so numpy is left unpinned and the full env
+# (which needs robostack's numpy 2) stays solvable.
 # ---------------------------------------------------------------------------
 [feature.render.dependencies]
-numpy = "<2"
 trimesh = "*"
 py-opencv = "*" # fisheye postprocess remap
 mapbox_earcut = ">=1.0.3,<2"
@@ -72,12 +72,12 @@ pytest = "*"
 [feature.omnivla.system-requirements]
 cuda = "12"
 
-[feature.omnivla.dependencies]
-numpy = "1.26.*" # OmniVLA pin; also satisfies render's numpy<2
-
 [feature.omnivla.pypi-dependencies]
-torch = "==2.2.0" # cu121 wheel; first torch release with cp312 support
-torchvision = "==0.17.0"
+# Upstream pins torch 2.2 / numpy 1.26, but its version management is loose;
+# torch 2.5 (numpy 1/2 compatible) verified via omnivla-smoke + closed-loop
+# eval, and keeps the full env (robostack numpy 2) solvable.
+torch = "==2.5.1"
+torchvision = "==0.20.1"
 transformers = { git = "https://github.com/moojink/transformers-openvla-oft.git", rev = "bc339d9ad707454c0c115970db43c260067c61ab" }
 tokenizers = "==0.19.1"
 timm = "==0.9.10"
@@ -91,6 +91,7 @@ omnivla-download = { cmd = "python scripts/download_omnivla.py", clean-env = tru
 omnivla-smoke = { cmd = "python scripts/omnivla_smoke.py", clean-env = true }
 omnivla-eval = { cmd = "python scripts/run_omnivla_eval.py", clean-env = true }
 test-omnivla = { cmd = "pytest -m omnivla", clean-env = true }
+viser-omnivla = { cmd = "python scripts/run_viser.py --policy omnivla", clean-env = true }
 
 # ---------------------------------------------------------------------------
 # ros: ROS 2 Jazzy via RoboStack. Never source a system ROS alongside this.
@@ -105,10 +106,19 @@ ros-jazzy-nav2-bringup = "*"
 ros-jazzy-tf-transformations = "*"
 ros-jazzy-rviz2 = "*"
 
+# full: everything in one process -- viser + render + torch + ROS 2. Own
+# solve-group; numpy resolves to 2.x (robostack), which render/_gl.py's
+# pyrender shim and torch>=2.3 both support.
+[feature.full.tasks]
+# Nav2's controller_server drives via /cmd_vel (closed loop); pass
+# --policy nav2-plan for the lighter global-plan-only variant.
+viser-nav2 = { cmd = "python scripts/run_viser.py --policy nav2-closed", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
+
 [environments]
 default = { features = ["render", "viz", "dev"], solve-group = "sim" }
 ros = { features = ["ros", "dev"], solve-group = "ros" }
-omnivla = { features = ["render", "omnivla", "dev"], solve-group = "omnivla" }
+omnivla = { features = ["render", "viz", "omnivla", "dev"], solve-group = "omnivla" }
+full = { features = ["render", "viz", "omnivla", "ros", "full", "dev"], solve-group = "full" }
 
 # ---------------------------------------------------------------------------
 # tasks
@@ -137,5 +147,9 @@ test-ros = { cmd = "pytest -m ros tests/ros", clean-env = true, env = { PYTEST_D
 # running on the same machine (e.g. another workspace's Nav2 on domain 0).
 bridge = { cmd = "python scripts/ros/run_bridge.py", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
 nav2 = { cmd = "ros2 launch scripts/ros/nav2_min.launch.py", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
+# rviz needs DISPLAY/XAUTHORITY (clean-env strips them), so instead of
+# clean-env we rebase the ROS env vars onto the pixi prefix, dropping any
+# system-ROS pollution from ~/.bashrc.
+rviz = { cmd = "sh -c 'export AMENT_PREFIX_PATH=$CONDA_PREFIX COLCON_PREFIX_PATH=$CONDA_PREFIX LD_LIBRARY_PATH=$CONDA_PREFIX/lib; unset PYTHONPATH CMAKE_PREFIX_PATH ROS_PACKAGE_PATH; exec rviz2 -d scripts/ros/waymark.rviz'", env = { ROS_DOMAIN_ID = "42" } }
 export-ros-map = { cmd = "python scripts/export_ros_map.py", clean-env = true }
 nav2-eval = { cmd = "python scripts/ros/nav2_eval.py", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }

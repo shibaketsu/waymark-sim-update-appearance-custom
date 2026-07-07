@@ -10,6 +10,7 @@ Usage: pixi run -e omnivla omnivla-smoke [-- --modality language --seed 0]
 from __future__ import annotations
 
 import argparse
+import sys
 
 import numpy as np
 
@@ -45,13 +46,16 @@ def build_obs_from_file(path: str, instruction: str) -> tuple[dict, dict]:
 
 
 def main() -> None:
+    # pixi forwards a literal "--" separator into the script args; drop it
+    # (no positionals in this parser, so "--" carries no meaning here).
+    argv = [a for a in sys.argv[1:] if a != "--"]
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", default=None)
     parser.add_argument("--modality", default="language", choices=GOAL_MODALITIES)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--image", default=None, help="use an image file instead of the sim")
     parser.add_argument("--instruction", default="move toward the red vending machine")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.image:
         obs, info = build_obs_from_file(args.image, args.instruction)

@@ -18,6 +18,7 @@ Oracles:
 from __future__ import annotations
 
 import argparse
+import sys
 import time
 from pathlib import Path
 
@@ -56,17 +57,34 @@ def save_path_overlay(env, paths: dict[str, np.ndarray], out_path: Path) -> None
 
 
 def main() -> None:
+    # pixi forwards a literal "--" separator into the script args; drop it
+    # (no positionals in this parser, so "--" carries no meaning here).
+    argv = [a for a in sys.argv[1:] if a != "--"]
     parser = argparse.ArgumentParser()
     parser.add_argument("--recipe", default="supermarket")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
-        "--oracle", choices=["none", "astar", "plan", "closed_loop"], default="plan"
+        "--oracle",
+        choices=["none", "astar", "plan", "closed_loop"],
+        default=None,
+        help="default: closed_loop with --interactive, plan otherwise",
     )
     parser.add_argument("--realtime", type=float, default=1.0, help="0 = run as fast as possible")
-    parser.add_argument("--max-steps", type=int, default=2000)
+    parser.add_argument("--max-steps", type=int, default=2000, help="0 = unlimited")
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="keep running after success and wait for new goals "
+        "(RViz '2D Goal Pose' publishes /goal_pose); implies --max-steps 0",
+    )
     parser.add_argument("--export-map", type=Path, default=Path("out/ros_demo"))
     parser.add_argument("--overlay", type=Path, default=Path("out/ros_demo/path_overlay.png"))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.oracle is None:
+        # Interactive sessions default to Nav2's controller driving via
+        # /cmd_vel; one-shot episodes keep the lighter plan-only oracle.
+        args.oracle = "closed_loop" if args.interactive else "plan"
+        print(f"oracle: {args.oracle} (default)")
 
     env = WaymarkEnv(recipe=args.recipe)
     obs, info = env.reset(seed=args.seed)
@@ -97,13 +115,20 @@ def main() -> None:
     if oracle is not None:
         oracle.reset(obs, info)
 
+    if args.interactive:
+        args.max_steps = 0
+        if args.realtime <= 0:
+            args.realtime = 1.0  # interactive implies (near) real time
+        print("interactive mode: set goals via RViz '2D Goal Pose' (/goal_pose); Ctrl-C to stop")
+
     control_dt = env.sim_config.control_dt
     trajectory = [env.true_pose.copy()]
     t_next = time.monotonic()
     steps = 0
     success = False
+    announced = False
     try:
-        while steps < args.max_steps:
+        while args.max_steps <= 0 or steps < args.max_steps:
             bridge.spin_some(0.0)
             action = oracle(obs, info) if oracle is not None else bridge.last_cmd_vel
             obs, _, terminated, truncated, info = bridge.step(action)
@@ -111,8 +136,14 @@ def main() -> None:
             steps += 1
             if info["success"]:
                 success = True
-                break
-            if terminated or truncated:
+                if not args.interactive:
+                    break
+                if not announced:
+                    print(f"SUCCESS at step {steps} -- waiting for the next goal")
+                announced = True
+            else:
+                announced = False
+            if (terminated or truncated) and not args.interactive:
                 break
             if args.realtime > 0:
                 t_next += control_dt / args.realtime

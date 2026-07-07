@@ -21,13 +21,15 @@ def _yaw_wxyz(yaw: float) -> tuple[float, float, float, float]:
 
 
 class VizServer:
-    def __init__(self, env, port: int = 8080):
+    def __init__(self, env, port: int = 8080, policy_label: str = "oracle"):
         self.env = env
+        self.policy_label = policy_label
         self.server = viser.ViserServer(port=port)
         self.commands: queue.Queue[dict] = queue.Queue()
         self._robot_frame = None
         self._goal_handle = None
         self._path_handle = None
+        self._scan_handle = None
         self._build_gui()
         self._register_click()
 
@@ -42,7 +44,7 @@ class VizServer:
             reset_btn = gui.add_button("reset")
         with gui.add_folder("Control"):
             self.mode_dropdown = gui.add_dropdown(
-                "mode", options=("idle", "oracle", "teleop"), initial_value="idle"
+                "mode", options=("idle", self.policy_label, "teleop"), initial_value="idle"
             )
             self.teleop_v = gui.add_slider(
                 "v [m/s]", min=-0.5, max=1.0, step=0.05, initial_value=0.0
@@ -51,6 +53,10 @@ class VizServer:
                 "omega [rad/s]", min=-1.5, max=1.5, step=0.05, initial_value=0.0
             )
             stop_btn = gui.add_button("stop")
+            self.show_lidar = gui.add_checkbox("show lidar", initial_value=True)
+        with gui.add_folder("Language"):
+            self.instruction_input = gui.add_text("instruction", initial_value="")
+            send_btn = gui.add_button("send instruction")
         self.camera_image = None  # created lazily when a frame is supplied
 
         @reset_btn.on_click
@@ -62,6 +68,10 @@ class VizServer:
             self.teleop_v.value = 0.0
             self.teleop_w.value = 0.0
             self.mode_dropdown.value = "idle"
+
+        @send_btn.on_click
+        def _(_):
+            self.commands.put({"type": "set_instruction", "text": self.instruction_input.value})
 
     def _register_click(self):
         @self.server.scene.on_pointer_event("click")
@@ -122,6 +132,20 @@ class VizServer:
             line_width=3.0,
         )
 
+    def update_scan(self, points: np.ndarray | None) -> None:
+        """World-frame lidar hit points (K, 3); None hides the cloud."""
+        if points is None or len(points) == 0 or not self.show_lidar.value:
+            if self._scan_handle is not None:
+                self._scan_handle.remove()
+                self._scan_handle = None
+            return
+        self._scan_handle = self.server.scene.add_point_cloud(
+            "/scan",
+            points=np.asarray(points, dtype=np.float32),
+            colors=np.tile(np.array([235, 60, 60], dtype=np.uint8), (len(points), 1)),
+            point_size=0.06,
+        )
+
     def set_status(self, text: str) -> None:
         self.status_text.value = text
 
@@ -136,6 +160,10 @@ class VizServer:
     @property
     def mode(self) -> str:
         return self.mode_dropdown.value
+
+    @property
+    def policy_active(self) -> bool:
+        return self.mode_dropdown.value == self.policy_label
 
     def teleop_action(self) -> np.ndarray:
         return np.array([self.teleop_v.value, self.teleop_w.value], dtype=np.float32)

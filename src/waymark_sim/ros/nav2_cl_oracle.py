@@ -59,6 +59,13 @@ class Nav2ClosedLoopOracle(Nav2PlanOracle):
         self._follow_handle = None
 
     def __call__(self, obs: dict, info: dict) -> np.ndarray:
+        # Interactive re-goal: FollowPath tracks a fixed path, so a goal
+        # change (viser click / RViz 2D Goal Pose) needs cancel + refollow.
+        if tuple(self.env.goal.pose[:2]) != self._goal_xy:
+            self.cancel()
+            self.reset(obs, info)
+            return np.zeros(2, dtype=np.float32)
+
         # Recovery: back away from a collision, then replan + refollow.
         if self._recovery > 0:
             self._recovery -= 1

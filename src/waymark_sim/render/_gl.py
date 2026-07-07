@@ -15,6 +15,12 @@ import os
 os.environ.setdefault("PYOPENGL_PLATFORM", "egl")
 
 import numpy as np
+
+# pyrender 0.1.45 still references np.infty, which numpy 2 removed. Restore
+# the alias before pyrender is imported (this module is the only import site).
+if not hasattr(np, "infty"):
+    np.infty = np.inf  # noqa: NPY201 -- restoring the alias is the point
+
 import pyrender
 
 _PLATFORM: str | None = None

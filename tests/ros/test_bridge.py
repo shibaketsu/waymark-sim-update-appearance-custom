@@ -105,3 +105,23 @@ def test_cmd_vel_reaches_bridge(ros_setup):
     before = env.true_pose.copy()
     bridge.step(bridge.last_cmd_vel)
     assert np.linalg.norm(env.true_pose[:2] - before[:2]) > 0.05
+
+
+def test_goal_pose_regoals_env(ros_setup):
+    env, _bridge, probe, executor = ros_setup
+    from geometry_msgs.msg import PoseStamped
+
+    from waymark_sim.ros.conversions import yaw_to_quat
+
+    pub = probe.create_publisher(PoseStamped, "/goal_pose", 10)
+    msg = PoseStamped()
+    msg.header.frame_id = "map"
+    msg.pose.position.x = 12.5
+    msg.pose.position.y = 7.5
+    msg.pose.orientation = yaw_to_quat(np.pi / 2)
+    for _ in range(100):
+        pub.publish(msg)
+        executor.spin_once(timeout_sec=0.02)
+        if abs(env.goal.pose[0] - 12.5) < 1e-6:
+            break
+    np.testing.assert_allclose(env.goal.pose, [12.5, 7.5, np.pi / 2], atol=1e-6)

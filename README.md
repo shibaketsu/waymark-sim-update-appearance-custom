@@ -16,8 +16,10 @@ Requires [pixi](https://pixi.sh). Everything (including ROS 2 Jazzy via
 RoboStack) installs into project-local environments:
 
 ```bash
-pixi install          # sim environment (default)
-pixi install -e ros   # ROS 2 Jazzy + Nav2 (optional)
+pixi install            # sim environment (default)
+pixi install -e ros     # ROS 2 Jazzy + Nav2 (optional)
+pixi install -e omnivla # + PyTorch / OmniVLA (optional)
+pixi install -e full    # everything in one env: viser + render + torch + ROS 2
 ```
 
 Never `source /opt/ros/...` together with the ros env; all pixi tasks run
@@ -54,7 +56,10 @@ obs, reward, terminated, truncated, info = env.step([0.5, 0.1])  # (v, omega)
 | `pixi run gen-world` | one world -> every artifact under `out/<world_id>/` |
 | `pixi run oracle-eval` | closed-loop A* oracle eval (success rate / SPL) |
 | `pixi run render-preview` | camera preview grid (pinhole/wide/fisheye x 4 views) |
-| `pixi run viser` | browser viewer: teleop, click-to-goal, oracle |
+| `pixi run viser` | browser viewer: teleop, click-to-goal, policy execution |
+| `pixi run -e omnivla viser-omnivla` | browser viewer driven by OmniVLA |
+| `pixi run -e full viser-nav2` | browser viewer, Nav2 controller drives via `/cmd_vel` |
+| `pixi run -e ros rviz` | RViz with the waymark config (2D Goal Pose -> bridge) |
 | `pixi run -e ros test-ros` | ROS conversion/bridge tests |
 | `pixi run -e ros nav2` | minimal Nav2 stack (map_server+planner+controller) |
 | `pixi run -e ros bridge` | sim<->ROS bridge, `--oracle plan\|closed_loop\|astar` |
@@ -84,6 +89,72 @@ pixi run -e ros nav2
 ROS tasks pin `ROS_DOMAIN_ID=42` to stay isolated from other ROS stacks on
 the machine.
 
+**System ROS (e.g. Humble):** not needed and never mixed in — everything runs
+from the pixi-managed RoboStack **Jazzy**, and tasks use `clean-env` to shield
+against a sourced `/opt/ros/...`. Only if you want external ROS nodes to talk
+to the bridge over DDS do you need to match `ROS_DOMAIN_ID`.
+
+## Interactive play
+
+Set goals interactively and watch any of the three policy families drive.
+In the browser viewer (viser): **click the floor to set a goal** (the policy
+replans automatically), switch between `idle` / `oracle` (= policy drives) /
+`teleop` (v/omega sliders) in the Control folder, reset to a new seed from the
+Episode folder, and watch the robot's first-person camera as a
+picture-in-picture image in the sidebar.
+
+**A\* oracle** (default env):
+
+```bash
+pixi run viser              # open http://localhost:8080, click the floor
+```
+
+**OmniVLA** (needs the checkpoint, see below; ~1 min model load):
+
+```bash
+pixi run -e omnivla viser-omnivla                        # goal modality: pose
+pixi run -e omnivla viser-omnivla --goal-modality language+pose
+```
+
+Clicked goals update `goal_local`/`goal_rgb` live, so `pose` / `image` goal
+modalities follow them naturally. The language instruction is generated for
+the original episode goal and is *not* rewritten by a click — for language
+modalities, type your own instruction in the **Language** folder and press
+"send instruction" (it overrides the episode instruction until reset).
+
+**Nav2 in the browser** (full env; two terminals):
+
+```bash
+pixi run -e full nav2                     # terminal 1: Nav2 stack
+pixi run -e full viser-nav2               # terminal 2: bridge + viser
+# lighter variant: only the global plan from Nav2, tracked in-sim:
+pixi run -e full python scripts/run_viser.py --policy nav2-plan
+```
+
+`viser-nav2` runs the full Nav2 closed loop: the controller_server
+(RegulatedPurePursuit) publishes `/cmd_vel`, which the bridge feeds into the
+sim. It needs (near) real time and takes a few extra seconds to start
+(costmap/controller activation); `nav2-plan` fetches only the global plan and
+tracks it with the sim's pure pursuit.
+
+**Nav2 with RViz** (ros env; three terminals):
+
+```bash
+pixi run -e ros bridge --interactive      # Nav2 /cmd_vel drives; keeps
+                                          #   running between goals
+pixi run -e ros nav2
+pixi run -e ros rviz                      # use the "2D Goal Pose" tool
+```
+
+The bridge subscribes to `/goal_pose` (what RViz's 2D Goal Pose publishes);
+both Nav2 oracles replan/refollow when the goal changes. `--interactive`
+keeps the episode alive after each SUCCESS so you can keep setting goals.
+
+RViz can also be **attached to a running `viser-nav2` session** (same
+`ROS_DOMAIN_ID=42`): launch `pixi run -e ros rviz` in another terminal to
+watch the same sim in both viewers — goals set from either RViz (2D Goal
+Pose) or the viser floor click drive the robot and stay in sync.
+
 ## OmniVLA policy
 
 [OmniVLA](https://github.com/NHirose/OmniVLA) (7B, OpenVLA-OFT-based) runs as
@@ -97,7 +168,7 @@ git submodule update --init          # third_party/OmniVLA (code, unmodified)
 pixi install -e omnivla              # torch 2.2 + moojink transformers fork
 pixi run -e omnivla omnivla-download # checkpoints/omnivla-original (~16 GB)
 pixi run -e omnivla omnivla-smoke    # one forward pass, prints the chunk
-pixi run -e omnivla omnivla-eval -- --recipes supermarket mall plaza \
+pixi run -e omnivla omnivla-eval --recipes supermarket mall plaza \
     --seeds 10 --goal-modality language   # or image|pose|language+pose|image+pose
 ```
 

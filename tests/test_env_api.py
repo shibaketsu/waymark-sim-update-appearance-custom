@@ -108,6 +108,24 @@ def test_set_goal_command(env):
     assert not np.allclose(obs["goal_local"], obs2["goal_local"])
 
 
+def test_set_instruction_command(env):
+    _, info = env.reset(seed=3)
+    original = info["instruction"]
+    assert original  # recipes always generate one
+
+    env.apply_command({"type": "set_instruction", "text": "go to the ATM"})
+    _, _, _, _, info = env.step(np.zeros(2, dtype=np.float32))
+    assert info["instruction"] == "go to the ATM"
+
+    env.apply_command({"type": "set_instruction", "text": ""})  # empty restores
+    _, _, _, _, info = env.step(np.zeros(2, dtype=np.float32))
+    assert info["instruction"] == original
+
+    env.apply_command({"type": "set_instruction", "text": "temporary"})
+    _, info = env.reset(seed=3)  # reset clears the override
+    assert info["instruction"] == original
+
+
 def test_waypoints_action_mode(env):
     obs, _ = env.reset(seed=3)
     start = obs["pose"][:2].copy()
