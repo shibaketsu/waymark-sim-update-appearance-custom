@@ -16,7 +16,7 @@ is returned in the reset() info dict.
 from __future__ import annotations
 
 import string
-from typing import Any
+from typing import Any, ClassVar
 
 import gymnasium as gym
 import numpy as np
@@ -37,21 +37,25 @@ from waymark_sim.maps.occupancy import OccupancyGrid
 
 
 class WaymarkEnv(gym.Env):
-    metadata = {"render_modes": ["rgb_array"]}
+    metadata: ClassVar[dict[str, Any]] = {"render_modes": ["rgb_array"]}
 
     def __init__(
         self,
         recipe: str = "supermarket",
         config: dict | None = None,
         world: World | None = None,
-        sim_config: SimConfig = SimConfig(),
-        obs_config: ObsConfig = ObsConfig(),
+        sim_config: SimConfig | None = None,
+        obs_config: ObsConfig | None = None,
         lidar_config: LidarConfig | None = None,
         render_config=None,  # RenderConfig | None; None = renderer not initialized
         floor_map_resolution: float = 0.05,
         lang: str | None = None,
     ):
         super().__init__()
+        if sim_config is None:
+            sim_config = SimConfig()
+        if obs_config is None:
+            obs_config = ObsConfig()
         self.recipe = recipe
         self.recipe_config = dict(config or {})
         self._fixed_world = world
