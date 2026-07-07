@@ -25,6 +25,18 @@ pixi install -e full    # everything in one env: viser + render + torch + ROS 2
 Never `source /opt/ros/...` together with the ros env; all pixi tasks run
 with `clean-env` to shield against a system ROS in the shell.
 
+Optional but recommended — fetch the CC0 textured mesh assets (Kenney /
+Poly Haven, ~40 MB) that replace the procedural prisms for shelves, fridges,
+vending machines, plants, trees, statues, benches, etc.:
+
+```bash
+pixi run fetch-assets   # -> src/waymark_sim/assets/meshes/ (git-ignored)
+```
+
+Without them everything still works — entities fall back to the procedural
+textures. The catalog lives in `src/waymark_sim/assets/meshes/manifest.yaml`;
+collision/LiDAR/nav always use the 2D footprints, assets only change visuals.
+
 ## Quickstart
 
 ```python
@@ -56,6 +68,7 @@ obs, reward, terminated, truncated, info = env.step([0.5, 0.1])  # (v, omega)
 | `pixi run gen-world` | one world -> every artifact under `out/<world_id>/` |
 | `pixi run oracle-eval` | closed-loop A* oracle eval (success rate / SPL) |
 | `pixi run render-preview` | camera preview grid (pinhole/wide/fisheye x 4 views) |
+| `pixi run fetch-assets` | download + normalize CC0 mesh assets (`--only CAT`, `--force`) |
 | `pixi run sim` | sim + A* oracle + viser (`--policy ...`, `--headless` for batch) |
 | `pixi run -e omnivla sim-omnivla` | sim driven by OmniVLA + viser |
 | `pixi run -e full sim-nav2` | sim + Nav2 controller (drives via `/cmd_vel`) + viser |

@@ -222,3 +222,6 @@ out/
 
 # OmniVLA checkpoints (~16 GB; fetch with `pixi run -e omnivla omnivla-download`)
 checkpoints/
+
+# CC0 mesh assets (fetch with `pixi run fetch-assets`; manifest.yaml is tracked)
+src/waymark_sim/assets/meshes/**/*.glb

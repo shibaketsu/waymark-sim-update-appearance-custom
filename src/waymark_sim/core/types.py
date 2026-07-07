@@ -46,6 +46,7 @@ class Entity:
     names: dict[str, str] = field(default_factory=dict)  # lang -> display name
     color_rgb: tuple[float, float, float] | None = None
     texture: str | None = None
+    mesh_asset: str | None = None  # "category/variant" ref into assets/meshes/manifest.yaml
     flags: EntityFlags = field(default_factory=EntityFlags)
     semantics: dict[str, str] = field(default_factory=dict)
     is_landmark: bool = False

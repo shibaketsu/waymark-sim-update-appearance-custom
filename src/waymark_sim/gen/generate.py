@@ -6,10 +6,13 @@ the attempt counter, never from global random state.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import waymark_sim
 from waymark_sim.core.rng import make_world_id, named_rng
 from waymark_sim.core.types import World
 from waymark_sim.gen.instructions import InstructionGenerator
+from waymark_sim.gen.mesh_assets import choose_asset
 from waymark_sim.gen.recipes import get_recipe
 from waymark_sim.gen.validate import validate_world
 
@@ -40,6 +43,12 @@ def generate_world(recipe: str, seed: int, config: dict | None = None) -> World:
         if instruction is None:
             failures.append(f"attempt {attempt}: no unambiguous instruction")
             continue
+
+        # Deterministic post-pass (crc32, no RNG stream consumed): assign a
+        # textured mesh-asset variant to entities whose category has assets.
+        world.entities = [
+            replace(e, mesh_asset=choose_asset(e.category, e.id, seed)) for e in world.entities
+        ]
 
         world.instruction = instruction
         world.world_id = make_world_id(recipe, seed, cfg)

@@ -52,6 +52,8 @@ def _entity_to_dict(e: Entity) -> dict:
         d["color_rgb"] = [float(v) for v in e.color_rgb]
     if e.texture is not None:
         d["texture"] = e.texture
+    if e.mesh_asset is not None:
+        d["mesh_asset"] = e.mesh_asset
     if e.flags != EntityFlags():
         d["flags"] = {
             "collidable": e.flags.collidable,
@@ -80,6 +82,7 @@ def _entity_from_dict(d: dict) -> Entity:
         names=dict(d.get("names", {})),
         color_rgb=tuple(float(v) for v in d["color_rgb"]) if "color_rgb" in d else None,
         texture=d.get("texture"),
+        mesh_asset=d.get("mesh_asset"),
         flags=flags,
         semantics=dict(d.get("semantics", {})),
         is_landmark=bool(d.get("is_landmark", False)),

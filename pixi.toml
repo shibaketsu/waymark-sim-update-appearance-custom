@@ -138,6 +138,7 @@ gen-world = { cmd = "python scripts/gen_world.py", clean-env = true }
 sim = { cmd = "python scripts/run_sim.py", clean-env = true }
 oracle-eval = { cmd = "python scripts/run_oracle_eval.py", clean-env = true }
 render-preview = { cmd = "python scripts/render_preview.py", clean-env = true }
+fetch-assets = { cmd = "python scripts/fetch_assets.py", clean-env = true }
 
 [feature.ros.tasks]
 # ROS Jazzy's launch_testing pytest plugins are incompatible with pytest>=8;

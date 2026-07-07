@@ -100,8 +100,15 @@ class Renderer:
         ambient = self.config.ambient * np.array([1.0, 1.0, 1.0])
         self.scene = pyrender.Scene(bg_color=[*bg, 1.0], ambient_light=ambient)
         self.scene.add(_ground_node(world), name="ground")
-        for eid, mesh in world_meshes(world).items():
-            self.scene.add(pyrender.Mesh.from_trimesh(mesh, smooth=False), name=eid)
+        for eid, meshes in world_meshes(world).items():
+            # Prisms want flat shading; GLB asset submeshes (tagged "smooth")
+            # want vertex normals. from_trimesh accepts a list per call.
+            flat = [m for m in meshes if not m.metadata.get("smooth")]
+            smooth = [m for m in meshes if m.metadata.get("smooth")]
+            if flat:
+                self.scene.add(pyrender.Mesh.from_trimesh(flat, smooth=False), name=eid)
+            if smooth:
+                self.scene.add(pyrender.Mesh.from_trimesh(smooth, smooth=True), name=eid)
         sun = pyrender.DirectionalLight(
             color=np.ones(3), intensity=self.config.sun_intensity if outdoor else 2.2
         )

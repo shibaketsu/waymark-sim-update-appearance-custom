@@ -11,6 +11,7 @@ import trimesh
 from shapely.geometry import Polygon
 
 from waymark_sim.core.types import Entity, World
+from waymark_sim.render.assets import entity_asset_meshes
 from waymark_sim.render.textures import texture_image, texture_seed
 
 DEFAULT_COLOR = (0.65, 0.65, 0.65)
@@ -66,13 +67,21 @@ def entity_mesh(entity: Entity, purpose: str = "visual") -> trimesh.Trimesh:
     return mesh
 
 
-def world_meshes(world: World, purpose: str = "visual") -> dict[str, trimesh.Trimesh]:
-    """Meshes for all camera-visible entities, keyed by entity id."""
-    return {
-        e.id: entity_mesh(e, purpose)
-        for e in world.entities
-        if e.flags.camera_visible and e.height > 0.001
-    }
+def world_meshes(world: World, purpose: str = "visual") -> dict[str, list[trimesh.Trimesh]]:
+    """Meshes for all camera-visible entities, keyed by entity id.
+
+    Each value is a list: a textured GLB asset yields one submesh per material
+    (tagged metadata["smooth"]); everything else is a single extruded prism.
+    Assets apply to the visual purpose only and fall back to the prism when the
+    GLB is not downloaded, so collision/lidar/semantic geometry never changes.
+    """
+    out: dict[str, list[trimesh.Trimesh]] = {}
+    for e in world.entities:
+        if not (e.flags.camera_visible and e.height > 0.001):
+            continue
+        meshes = entity_asset_meshes(e) if purpose == "visual" else None
+        out[e.id] = meshes if meshes else [entity_mesh(e, purpose)]
+    return out
 
 
 def ground_mesh(world: World, color=(0.85, 0.83, 0.78)) -> trimesh.Trimesh:

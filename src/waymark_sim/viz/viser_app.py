@@ -93,8 +93,19 @@ class VizServer:
         scene = self.server.scene
         scene.reset()
         scene.add_mesh_trimesh("/ground", ground_mesh(world))
-        static = trimesh.util.concatenate(list(world_meshes(world).values()))
-        scene.add_mesh_trimesh("/world", static)
+        # Prisms concatenate fine (single procedural texture each is baked per
+        # face color/UV set); multi-material GLB assets must NOT be
+        # concatenated (materials get destroyed) — ship them as one GLB blob.
+        meshes = [m for group in world_meshes(world).values() for m in group]
+        prisms = [m for m in meshes if not m.metadata.get("smooth")]
+        if prisms:
+            scene.add_mesh_trimesh("/world", trimesh.util.concatenate(prisms))
+        assets = [m for m in meshes if m.metadata.get("smooth")]
+        if assets:
+            asset_scene = trimesh.Scene()
+            for i, m in enumerate(assets):
+                asset_scene.add_geometry(m, node_name=f"asset_{i}", geom_name=f"asset_{i}")
+            scene.add_glb("/world_assets", asset_scene.export(file_type="glb"))
         self._robot_frame = scene.add_frame("/robot", show_axes=False)
         scene.add_mesh_trimesh("/robot/mesh", robot_mesh(self.env.robot_radius))
         goal = trimesh.creation.cylinder(radius=self.env.goal.radius, height=0.05)
