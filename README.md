@@ -131,6 +131,7 @@ below).
 **OmniVLA** (needs the checkpoint, see below; ~1 min model load):
 
 ```bash
+# NOTE: Please ensure downloading and installing the OmniVLA checkpoint below before running the following commands.
 pixi run -e omnivla sim-omnivla                          # goal modality: pose
 pixi run -e omnivla sim-omnivla --goal-modality language+pose
 ```
