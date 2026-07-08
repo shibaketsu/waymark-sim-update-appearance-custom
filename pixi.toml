@@ -92,6 +92,7 @@ omnivla-smoke = { cmd = "python scripts/omnivla_smoke.py", clean-env = true }
 omnivla-eval = { cmd = "python scripts/run_omnivla_eval.py", clean-env = true }
 test-omnivla = { cmd = "pytest -m omnivla", clean-env = true }
 sim-omnivla = { cmd = "python scripts/run_sim.py --policy omnivla", clean-env = true }
+capture-omnivla = { cmd = "python scripts/capture_demo.py --policy omnivla", clean-env = true }
 
 # ---------------------------------------------------------------------------
 # ros: ROS 2 Jazzy via RoboStack. Never source a system ROS alongside this.
@@ -113,6 +114,8 @@ ros-jazzy-rviz2 = "*"
 # Nav2's controller_server drives via /cmd_vel (closed loop); pass
 # --policy nav2-plan for the lighter global-plan-only variant.
 sim-nav2 = { cmd = "python scripts/run_sim.py --policy nav2-closed", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
+# capture-nav2 launches its own Nav2 stack subprocess, so no separate `nav2` terminal is needed.
+capture-nav2 = { cmd = "python scripts/capture_demo.py --policy nav2-closed --stem demo_nav2", clean-env = true, env = { ROS_DOMAIN_ID = "42" } }
 
 [environments]
 default = { features = ["render", "viz", "dev"], solve-group = "sim" }
@@ -139,6 +142,8 @@ sim = { cmd = "python scripts/run_sim.py", clean-env = true }
 oracle-eval = { cmd = "python scripts/run_oracle_eval.py", clean-env = true }
 render-preview = { cmd = "python scripts/render_preview.py", clean-env = true }
 fetch-assets = { cmd = "python scripts/fetch_assets.py", clean-env = true }
+# demo clips for docs/README: 3D scene + robot mesh + path -> docs/img/demo_*.{gif,mp4}
+capture-astar = { cmd = "python scripts/capture_demo.py --policy astar", clean-env = true }
 
 [feature.ros.tasks]
 # ROS Jazzy's launch_testing pytest plugins are incompatible with pytest>=8;

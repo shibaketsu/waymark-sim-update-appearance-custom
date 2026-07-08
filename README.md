@@ -11,8 +11,6 @@ language instruction.
 📖 **Full documentation: [`docs/index.html`](docs/index.html)** (architecture,
 env API, policies, interactive play).
 
-![floor maps](docs/img/floormaps.png)
-
 ## Install
 
 Requires [pixi](https://pixi.sh). Everything (including ROS 2 Jazzy via
@@ -80,6 +78,20 @@ obs, reward, terminated, truncated, info = env.step([0.5, 0.1])  # (v, omega)
 
 Full schema: [env API reference](docs/index.html#env-api).
 
+## Demos
+
+Each policy driving to its goal in the `supermarket` recipe — robot (blue), planned
+route (orange), driven trail (teal), rendered headless into the 3D scene. Higher-quality
+video and details in the [docs](docs/index.html#demos).
+
+| A* oracle | OmniVLA (pose goal) | Nav2 closed loop |
+| --- | --- | --- |
+| ![A* oracle demo](docs/img/demo_astar.gif) | ![OmniVLA demo](docs/img/demo_omnivla.gif) | ![Nav2 closed-loop demo](docs/img/demo_nav2.gif) |
+
+Reproduce: `pixi run capture-astar`, `pixi run -e omnivla capture-omnivla`,
+`pixi run -e full capture-nav2`. (OmniVLA's language modality is limited by the
+sim-to-real appearance gap, so the pose goal is shown.)
+
 ## Interactive play
 
 Set goals interactively and watch any of the policies drive. In the viser
@@ -142,6 +154,7 @@ More detail — the viewer, goal flow, all `run_sim.py` flags, and the ROS bridg
 | `pixi run oracle-eval` | closed-loop A* oracle eval (success rate / SPL) |
 | `pixi run render-preview` | camera preview grid (pinhole/wide/fisheye x 4 views) |
 | `pixi run fetch-assets` | download + normalize CC0 mesh assets (`--only CAT`, `--force`) |
+| `pixi run capture-astar` / `-e omnivla capture-omnivla` / `-e full capture-nav2` | render the per-policy demo clips → `docs/img/demo_*.{gif,mp4}` |
 | `pixi run sim` | sim + A* oracle + viser (`--policy ...`, `--headless` for batch) |
 | `pixi run -e omnivla sim-omnivla` | sim driven by OmniVLA + viser |
 | `pixi run -e omnivla omnivla-download` | fetch OmniVLA checkpoint (~16 GB) |

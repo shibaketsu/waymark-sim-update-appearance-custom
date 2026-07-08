@@ -143,6 +143,16 @@
   figure img { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; display: block; }
   figcaption { color: var(--fg-muted); font-size: 12.5px; margin-top: 8px; text-align: center; }
 
+  /* Demo clips */
+  .hero-demo { margin: 22px 0; }
+  .hero-demo video { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 12px; background: #0b0d10; }
+  .hero-demo figcaption { color: var(--fg-muted); font-size: 12.5px; margin-top: 8px; text-align: center; }
+  .demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin: 18px 0; }
+  figure.demo { margin: 0; }
+  figure.demo video { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 10px; background: #0b0d10; }
+  figure.demo figcaption { color: var(--fg-muted); font-size: 12.5px; margin-top: 7px; text-align: left; }
+  figure.demo figcaption b { color: var(--fg); }
+
   /* Theme toggle */
   .theme-btn {
     position: fixed; top: 16px; right: 18px; z-index: 20; width: 38px; height: 38px;
@@ -218,6 +228,16 @@
     <figure>
       <img src="img/floormaps.png" alt="Generated floor maps for the supermarket, mall, and plaza recipes">
       <figcaption>Floor maps generated deterministically from seeds — supermarket, mall, plaza.</figcaption>
+    </figure>
+
+    <figure class="hero-demo">
+      <video autoplay loop muted playsinline>
+        <source src="img/demo_astar.mp4" type="video/mp4">
+        <img src="img/demo_astar.gif" alt="A* oracle navigating the supermarket">
+      </video>
+      <figcaption>The A* oracle driving to a language-specified goal — the robot (blue), its
+        planned route (orange) and driven trail (teal), rendered headless from the same world
+        model. <a href="#demos">See all three policies ▾</a></figcaption>
     </figure>
 
     <h3>Four environments, four policy families</h3>
@@ -569,6 +589,39 @@ class BasePolicy:                          <span class="cmt"># optional viz / li
       </tbody>
     </table></div>
 
+    <h3 id="demos">Demos — each policy driving to its goal</h3>
+    <p>Short headless captures of each policy reaching a goal in the <code>supermarket</code>
+       recipe, with the robot mesh, goal beacon, planned route (orange) and driven trail (teal)
+       drawn into the 3D scene. Reproduce with <code>pixi run capture-astar</code> /
+       <code>pixi run -e omnivla capture-omnivla</code> / <code>pixi run -e full capture-nav2</code>.</p>
+    <div class="demo-grid">
+      <figure class="demo">
+        <video autoplay loop muted playsinline>
+          <source src="img/demo_astar.mp4" type="video/mp4">
+          <img src="img/demo_astar.gif" alt="A* oracle demo">
+        </video>
+        <figcaption><b>A* oracle</b> — A* on the inflated grid + pure pursuit. Seed 3.</figcaption>
+      </figure>
+      <figure class="demo">
+        <video autoplay loop muted playsinline>
+          <source src="img/demo_omnivla.mp4" type="video/mp4">
+          <img src="img/demo_omnivla.gif" alt="OmniVLA demo">
+        </video>
+        <figcaption><b>OmniVLA</b> (pose goal) — 7B model, reactive waypoint chunks. Seed 2.</figcaption>
+      </figure>
+      <figure class="demo">
+        <video autoplay loop muted playsinline>
+          <source src="img/demo_nav2.mp4" type="video/mp4">
+          <img src="img/demo_nav2.gif" alt="Nav2 closed-loop demo">
+        </video>
+        <figcaption><b>Nav2</b> closed loop — Nav2's controller drives via <code>/cmd_vel</code>. Seed 1.</figcaption>
+      </figure>
+    </div>
+    <div class="note">The captions show the episode's language instruction, but OmniVLA here is
+      conditioned on the <b>pose</b> goal: its language modality is limited by the sim-to-real
+      appearance gap (see <a href="https://github.com/NHirose/OmniVLA">OmniVLA</a>), while pose
+      reaches the goal reliably in this environment.</div>
+
     <h3>OmniVLA deep dive</h3>
     <p>OmniVLA runs as a drop-in policy with the same protocol. It consumes <code>front_rgb</code>
        (+ <code>goal_rgb</code> / <code>instruction</code> / <code>goal_local</code> depending on the
@@ -707,6 +760,7 @@ pixi run -e ros rviz                         <span class="cmt"># use the "2D Goa
         <tr><td><code>pixi run oracle-eval</code></td><td>closed-loop A* oracle eval (success rate / SPL)</td></tr>
         <tr><td><code>pixi run render-preview</code></td><td>camera preview grid (pinhole/wide/fisheye × 4 views)</td></tr>
         <tr><td><code>pixi run fetch-assets</code></td><td>download + normalize CC0 mesh assets (<code>--only CAT</code>, <code>--force</code>)</td></tr>
+        <tr><td><code>pixi run capture-astar</code> / <code>-e omnivla capture-omnivla</code> / <code>-e full capture-nav2</code></td><td>render the per-policy demo clips → <code>docs/img/demo_*.{gif,mp4}</code> (see <a href="#demos">Demos</a>)</td></tr>
         <tr><td><code>pixi run sim</code></td><td>sim + policy + viser (<code>--policy …</code>, <code>--headless</code> for batch)</td></tr>
         <tr><td><code>pixi run -e omnivla sim-omnivla</code></td><td>sim driven by OmniVLA + viser</td></tr>
         <tr><td><code>pixi run -e omnivla omnivla-download</code> / <code>omnivla-smoke</code> / <code>omnivla-eval</code></td><td>fetch checkpoint (~16 GB) / one forward pass / closed-loop eval</td></tr>
