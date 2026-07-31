@@ -150,3 +150,22 @@ categories:
     height: 0.02
     color_rgb: [0.80, 0.78, 0.74]
     names: {en: path, ja: 舗装パス}
+  # Floor clutter. Real entities, not render-time dressing: these stand in open
+  # floor where the robot can hit them, so the camera and the LiDAR have to
+  # agree about them. `landmark: false` keeps them out of the instruction
+  # vocabulary and the goal pool -- they are obstacles, not destinations.
+  trash_bin:
+    texture: metal
+    height: 0.9
+    color_rgb: [0.34, 0.36, 0.38]
+    names: {en: bin, ja: ゴミ箱}
+  hydrant:
+    texture: metal
+    height: 0.75
+    color_rgb: [0.62, 0.16, 0.14]
+    names: {en: fire hydrant, ja: 消火栓}
+  wet_floor_sign:
+    texture: panel
+    height: 0.65
+    color_rgb: [0.86, 0.72, 0.16]
+    names: {en: wet floor sign, ja: 清掃中の看板}

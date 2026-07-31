@@ -1,7 +1,15 @@
 [workspace]
 name = "waymark-sim"
 channels = ["conda-forge"]
-platforms = ["linux-64"]
+# osx-arm64 covers the default env only; the ros and omnivla features (and the
+# environments that include them) are restricted to linux-64 below.
+# linux-64-cuda is the CUDA 12 variant the omnivla feature targets (rich
+# platform form -- replaces the deprecated [system-requirements] table).
+platforms = [
+    "linux-64",
+    "osx-arm64",
+    { name = "linux-64-cuda", platform = "linux-64", cuda = "12" },
+]
 
 # ---------------------------------------------------------------------------
 # Base: sim core dependencies, shared by every environment (including ros).
@@ -34,18 +42,28 @@ waymark-sim = { path = ".", editable = true }
 trimesh = "*"
 py-opencv = "*" # fisheye postprocess remap
 mapbox_earcut = ">=1.0.3,<2"
+fast-simplification = ">=0.1.13,<0.2"
+
+# EGL/glvnd is Linux-only; macOS renders through Mesa's software OSMesa.
+[feature.render.target.linux-64.dependencies]
 libopengl = ">=1.7.0,<2"
 
+[feature.render.target.osx-arm64.dependencies]
+mesalib = "<25" # Mesa 25 dropped OSMesa; 24.x is the last release shipping libOSMesa
+
 [feature.render.pypi-dependencies]
-pyrender = ">=0.1.45"
+pyrender = "==0.1.45"
 
 # pyrender hard-pins PyOpenGL==3.1.0 (2014), which is broken on Python 3.12
 # (ctypes array handlers fail in glGenTextures). Override to a modern build.
 [feature.render.pypi-options]
 dependency-overrides = { pyopengl = "==3.1.6" }
 
-[feature.render.activation.env]
+[feature.render.target.linux-64.activation.env]
 PYOPENGL_PLATFORM = "egl"
+
+[feature.render.target.osx-arm64.activation.env]
+PYOPENGL_PLATFORM = "osmesa"
 
 # ---------------------------------------------------------------------------
 # viz: browser visualization (viser API moves fast -> pinned via pixi.lock)
@@ -59,6 +77,8 @@ viser = "*"
 [feature.dev.dependencies]
 ruff = "*"
 pytest = "*"
+mypy = "*"
+py-spy = ">=0.4.2,<0.5"
 
 # ---------------------------------------------------------------------------
 # omnivla: 7B OmniVLA (OpenVLA-OFT) inference. Own solve-group; includes the
@@ -69,8 +89,8 @@ pytest = "*"
 # transformers MUST be the moojink OpenVLA-OFT fork (bidirectional attention
 # over action tokens for parallel decoding); rev pinned for reproducibility.
 # ---------------------------------------------------------------------------
-[feature.omnivla.system-requirements]
-cuda = "12"
+[feature.omnivla]
+platforms = ["linux-64-cuda"]
 
 [feature.omnivla.pypi-dependencies]
 # Upstream pins torch 2.2 / numpy 1.26, but its version management is loose;
@@ -99,6 +119,7 @@ capture-omnivla = { cmd = "python scripts/capture_demo.py --policy omnivla", cle
 # ---------------------------------------------------------------------------
 [feature.ros]
 channels = [{ channel = "https://prefix.dev/robostack-jazzy", priority = 1 }]
+platforms = ["linux-64"]
 
 [feature.ros.dependencies]
 ros-jazzy-ros-base = "*"
@@ -134,14 +155,24 @@ full = { features = ["render", "viz", "omnivla", "ros", "full", "dev"], solve-gr
 format = { cmd = "ruff format .", clean-env = true }
 format-check = { cmd = "ruff format --check .", clean-env = true }
 lint = { cmd = "ruff check .", clean-env = true }
+typecheck = { cmd = "mypy", clean-env = true }
 test = { cmd = "pytest -m 'not ros and not omnivla'", clean-env = true }
-check-hooks = { depends-on = ["format-check", "lint", "test"] }
+check-hooks = { depends-on = ["format-check", "lint", "typecheck", "test"] }
 gen-maps = { cmd = "python scripts/gen_floormaps.py", clean-env = true }
 gen-world = { cmd = "python scripts/gen_world.py", clean-env = true }
 sim = { cmd = "python scripts/run_sim.py", clean-env = true }
 oracle-eval = { cmd = "python scripts/run_oracle_eval.py", clean-env = true }
 render-preview = { cmd = "python scripts/render_preview.py", clean-env = true }
+# Runs `python <script|-m module> <args>` on macOS' native GL instead of software
+# osmesa (see the docs' "macOS native GL"; needs a GUI session with an awake
+# display). The variable lives on the task because clean-env drops inherited ones.
+#   pixi run gl -- scripts/render_preview.py
+#   pixi run gl -- -m pytest -m render
+gl = { cmd = "python", clean-env = true, env = { WAYMARK_GL = "pyglet" } }
 fetch-assets = { cmd = "python scripts/fetch_assets.py", clean-env = true }
+fetch-textures = { cmd = "python scripts/fetch_textures.py", clean-env = true }
+fetch-all = { depends-on = ["fetch-assets", "fetch-textures"] }
+polyhaven-entry = { cmd = "python scripts/polyhaven_entry.py", clean-env = true }
 # demo clips for docs/README: 3D scene + robot mesh + path -> docs/img/demo_*.{gif,mp4}
 capture-astar = { cmd = "python scripts/capture_demo.py --policy astar", clean-env = true }
 

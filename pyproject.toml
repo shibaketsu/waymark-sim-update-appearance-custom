@@ -22,6 +22,32 @@ extend-exclude = ["third_party"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "NPY", "RUF"]
 
+[tool.mypy]
+python_version = "3.12"
+check_untyped_defs = true
+ignore_missing_imports = true
+warn_unused_ignores = true
+follow_imports = "skip"
+exclude = ["third_party"]
+# Scoped to the modules already clean under mypy; grow this list as more
+# modules are brought up to type-checked standard.
+files = [
+    "src/waymark_sim/gen/recipes/genres.py",
+    "src/waymark_sim/gen/recipes/mall.py",
+    "src/waymark_sim/gen/recipes/plaza.py",
+    "src/waymark_sim/gen/recipes/supermarket.py",
+    "src/waymark_sim/gen/validate.py",
+    "src/waymark_sim/render/facade.py",
+    "src/waymark_sim/render/fixtures.py",
+    "src/waymark_sim/render/mesh.py",
+    "src/waymark_sim/render/prims.py",
+    "src/waymark_sim/render/robot.py",
+    "src/waymark_sim/render/signs.py",
+    "src/waymark_sim/render/sky.py",
+    "src/waymark_sim/render/text.py",
+    "src/waymark_sim/viz/viser_app.py",
+]
+
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]

@@ -42,13 +42,15 @@ pixi run -e omnivla omnivla-smoke      # one forward pass — verifies the insta
 The checkpoint path resolves as explicit arg > `WAYMARK_OMNIVLA_CHECKPOINT` >
 `checkpoints/omnivla-original`. See [OmniVLA in the docs](docs/index.html#policies).
 
-### Mesh assets (optional)
+### Visual assets (optional)
 
 Fetch the CC0 textured meshes (Kenney / Poly Haven, ~40 MB) that replace the
-procedural prisms for shelves, fridges, vending machines, plants, trees, etc.:
+procedural prisms for shelves, fridges, vending machines, plants, trees, etc.,
+and the CC0 photo PBR map sets (ambientCG, ~40 MB) that replace the procedural
+surfaces on floors, walls, pillars and paths:
 
 ```bash
-pixi run fetch-assets   # -> src/waymark_sim/assets/meshes/ (git-ignored)
+pixi run fetch-all        # both; or fetch-assets / fetch-textures separately
 ```
 
 Without them everything still works — entities fall back to procedural
@@ -99,7 +101,11 @@ browser viewer: **click the floor to set a goal** (the policy replans
 automatically), or switch the **Control** dropdown between `idle` /
 `<policy>` (the policy name, e.g. `astar` — this drives to the goal) / `teleop`
 (v/omega sliders). Reset a new seed from **Episode**, type a language goal in
-**Language**, and watch the robot's first-person camera picture-in-picture.
+**Language**, and watch the robot from the default third-person chase camera.
+The **Camera** folder can disable following for a free map view or adjust the
+back distance, height, look-at height, and azimuth. Mouse orbit/zoom changes
+are captured into those settings, so the adjusted relative view keeps following
+the robot. The robot's first-person camera remains available picture-in-picture.
 
 **A\* oracle** (default env):
 
@@ -154,6 +160,7 @@ More detail — the viewer, goal flow, all `run_sim.py` flags, and the ROS bridg
 | `pixi run oracle-eval` | closed-loop A* oracle eval (success rate / SPL) |
 | `pixi run render-preview` | camera preview grid (pinhole/wide/fisheye x 4 views) |
 | `pixi run fetch-assets` | download + normalize CC0 mesh assets (`--only CAT`, `--force`) |
+| `pixi run fetch-textures` / `fetch-all` | download CC0 photo PBR map sets / both asset kinds |
 | `pixi run capture-astar` / `-e omnivla capture-omnivla` / `-e full capture-nav2` | render the per-policy demo clips → `docs/img/demo_*.{gif,mp4}` |
 | `pixi run sim` | sim + A* oracle + viser (`--policy ...`, `--headless` for batch) |
 | `pixi run -e omnivla sim-omnivla` | sim driven by OmniVLA + viser |

@@ -17,10 +17,19 @@ from shapely.geometry import box as shapely_box
 from waymark_sim.core.rng import named_rng
 from waymark_sim.core.types import Entity, EntityFlags, Region, World
 from waymark_sim.gen.catalog import default_catalog
-from waymark_sim.gen.common import box_entity, goal_in_front, navigable_from_entities
+from waymark_sim.gen.common import (
+    box_entity,
+    goal_in_front,
+    navigable_from_entities,
+    place_clutter,
+    random_free_pose,
+)
 from waymark_sim.gen.recipes import register
+from waymark_sim.gen.recipes.genres import BUILDING_GENRES, KIOSK_GENRES
+from waymark_sim.gen.recipes.palettes import BUILDING_PALETTE, NEUTRAL_CLADDING, toned
 
 DEFAULTS = {
+    "n_clutter": 10,
     "width": 80.0,
     "depth": 60.0,
     "n_trees": 10,
@@ -31,6 +40,12 @@ DEFAULTS = {
     "outdoor": True,
     "lang": "en",
 }
+
+CLUTTER_SPECS = [
+    ("trash_bin", 0.5, 0.5, 0.9),
+    ("hydrant", 0.34, 0.34, 0.75),
+]
+CLUTTER_HOSTS = ("building",)
 
 _BARRIER = EntityFlags(
     collidable=True, lidar_visible=False, camera_visible=False, floorplan_visible=False
@@ -92,10 +107,27 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
         slots.append((w - 5.5, float(by), np.pi))  # east edge, front west
     # Keep the south center open as the plaza entry.
     slots = [s for s in slots if not (abs(s[0] - cx0) < 8.0 and s[1] < 10.0)]
+    # Genres come from a dedicated named stream so building sizes/positions
+    # (rng_layout) and every other semantic draw stay byte-identical.
+    genre_order = named_rng(seed, "building_sem", attempt).permutation(len(BUILDING_GENRES))
     for i, (bx, by, yaw) in enumerate(slots):
         bw = float(rng_layout.uniform(8.0, 13.0))
         bd = float(rng_layout.uniform(6.0, 9.0))
+        # The draw stays exactly where and what it was -- moving or replacing it
+        # would shift every later rng_layout draw and change the layout of every
+        # seed. Only its meaning changed: from "the whole colour" to "how
+        # weathered this building's cladding is".
         shade = float(rng_layout.uniform(0.68, 0.85))
+        semantic_kw: dict = {"names": dict(bld.names)}
+        cladding = NEUTRAL_CLADDING[i % len(NEUTRAL_CLADDING)]
+        if i < len(BUILDING_GENRES):
+            gkey, gen, gja = BUILDING_GENRES[int(genre_order[i])]
+            cladding = BUILDING_PALETTE[gkey]
+            semantic_kw = {
+                "names": {"en": gen, "ja": gja},
+                "semantics": {"genre": gkey},
+                "is_landmark": True,
+            }
         entities.append(
             box_entity(
                 f"building_{i}",
@@ -104,9 +136,9 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 bd,
                 bw,
                 height=float(rng_layout.uniform(6.0, 12.0)),
-                color_rgb=(shade, shade * 0.97, shade * 0.9),
+                color_rgb=toned(cladding, shade),
                 texture=bld.texture,
-                names=dict(bld.names),
+                **semantic_kw,
             )
         )
 
@@ -169,6 +201,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
     # -- kiosk ---------------------------------------------------------------------------------
     kiosk = cat.spec("kiosk")
     kcolor = kiosk.color_choices[int(rng_sem.integers(len(kiosk.color_choices)))]
+    kgenre = KIOSK_GENRES[int(named_rng(seed, "kiosk_sem", attempt).integers(len(KIOSK_GENRES)))]
     kx = cx0 + float(rng_layout.uniform(-18.0, -12.0))
     ky = cy0 + float(rng_layout.uniform(8.0, 12.0))
     entities.append(
@@ -181,8 +214,8 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
             height=kiosk.height,
             color_rgb=kcolor.rgb,
             texture=kiosk.texture,
-            names=dict(kiosk.names),
-            semantics={"color": kcolor.key},
+            names={"en": kgenre[1], "ja": kgenre[2]},
+            semantics={"color": kcolor.key, "genre": kgenre[0]},
             is_landmark=True,
         )
     )
@@ -265,13 +298,27 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
 
     # -- navigable / spawn / goals ---------------------------------------------------
     interior = shapely_box(bt, bt, w - bt, d - bt)
-    navigable = navigable_from_entities(interior, entities)
     robot_radius = float(cfg["robot_radius"])
-    spawn = (
-        cx0 + float(rng_spawn.uniform(-1.5, 1.5)),
-        3.0 + float(rng_spawn.uniform(-0.5, 0.5)),
-        np.pi / 2,
+    spawn = random_free_pose(interior, entities, rng_spawn, robot_radius)
+    # Floor clutter last, on its own RNG substream so every draw above
+    # stays byte-identical and existing layouts do not move. Keep clear of the
+    # spawn point too, or clutter could be placed on top of it.
+    entities.extend(
+        place_clutter(
+            entities,
+            interior,
+            named_rng(seed, "clutter", attempt),
+            robot_radius,
+            CLUTTER_SPECS,
+            int(cfg["n_clutter"]),
+            CLUTTER_HOSTS,
+            avoid=[
+                spawn[:2],
+                *[goal_in_front(e, robot_radius).pose[:2] for e in entities if e.is_landmark],
+            ],
+        )
     )
+    navigable = navigable_from_entities(interior, entities)
     goals = [goal_in_front(e, robot_radius) for e in entities if e.is_landmark]
 
     return World(

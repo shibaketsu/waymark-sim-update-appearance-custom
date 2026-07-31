@@ -30,7 +30,43 @@ TEXTURE_KINDS = (
     "tile",
     "pavement",
     "fabric",
+    "interior",
 )
+
+
+# Metres one texture tile spans, derived from each generator's internal grid so
+# the features come out at their real size: `facade` draws a 5x5 window grid, so
+# 16 m gives ~3.2 m storeys and ~3.2 m bays; `brick` draws 8 courses, so 0.6 m
+# gives 7.5 cm bricks.
+#
+# `None` means "one tile spans the whole object" -- the right answer only for
+# patterns that are a layout of the object rather than a repeating material:
+# `shelf` (5 boards from floor to top), `panel` (a machine's display and button
+# rows) and `plaster` (whose bottom 10% is a skirting board).
+#
+# Getting this wrong is very visible: sizing the facade tile by building height
+# rendered 2.5 m windows that read as black holes from across the plaza.
+TEXTURE_TILE_M: dict[str, float | None] = {
+    "shelf": None,
+    "panel": None,
+    "plaster": None,
+    "wood": 1.0,
+    "brick": 0.6,
+    "foliage": 1.0,
+    "stone": 1.5,
+    "metal": 1.2,
+    "facade": 16.0,
+    "tile": 4.0,
+    "pavement": 3.0,
+    "fabric": 0.5,
+    "interior": None,
+}
+
+
+def texture_tile_meters(kind: str, object_height: float) -> float:
+    """Metres per texture tile for `kind` on an object of this height."""
+    tile = TEXTURE_TILE_M.get(kind)
+    return max(object_height, 0.5) if tile is None else tile
 
 
 def texture_seed(entity_id: str, kind: str) -> int:
@@ -150,14 +186,27 @@ def _tex_metal(rng, base, px):
 
 
 def _tex_facade(rng, base, px):
-    """Building/storefront: window grid on the base color."""
+    """Building/storefront: glazed window grid with frames, on the base color.
+
+    Glass is drawn as a sky reflection rather than a dark hole. We have no
+    environment map, so an unlit window that is merely "dark blue" renders as a
+    black rectangle once the wall it sits on is in shade -- which is what real
+    facades never look like. Reflecting the sky keeps them readable from both
+    the sunlit and the shaded side.
+    """
     img = np.tile(base, (px, px, 1))
     img *= 1.0 + 0.04 * _smooth_noise(rng, px, px / 12)[..., None]
     row, col, fy, fx = _grid(px, 5)
-    window = (fx > 0.20) & (fx < 0.80) & (fy > 0.25) & (fy < 0.85) & (row > 0)
+    pane = (fx > 0.20) & (fx < 0.80) & (fy > 0.25) & (fy < 0.85) & (row > 0)
+    frame = (fx > 0.16) & (fx < 0.84) & (fy > 0.21) & (fy < 0.89) & (row > 0) & ~pane
+    sky = np.array([0.50, 0.60, 0.74])
+    interior = np.array([0.96, 0.88, 0.70])
     lit = rng.random((6, 6)) < 0.3
-    shade = np.where(lit[row % 6, col % 6], 0.85, 0.16)
-    img[window] = (np.array([0.55, 0.65, 0.75])[None, :] * shade[window, None])[:]
+    # A vertical gradient across each pane reads as the sky-to-ground reflection.
+    gradient = (1.12 - 0.42 * fy)[..., None]
+    glass = np.where(lit[row % 6, col % 6][..., None], interior, sky * gradient)
+    img[pane] = np.clip(glass, 0.0, 1.0)[pane]
+    img[frame] = base * 0.62
     return img
 
 
@@ -194,6 +243,41 @@ def _tex_fabric(rng, base, px):
     return img
 
 
+def _tex_interior(rng, base, px):
+    """What is visible through a shop window, bound as an emissive map.
+
+    Emissive, not albedo: this panel sits behind glazing and inside the volume,
+    where no light in the rig reaches it, so lighting it any other way leaves a
+    black hole. `render.facade` binds it with `emissiveFactor = [1, 1, 1]`, the
+    only value that survives pyrender's double-apply -- with a texture bound the
+    shader lands on exactly the texel, so this image is the literal output.
+
+    The sky-to-ground gradient of `_tex_facade` is kept: it is what stops an
+    unlit bay from reading as a hole, and it is still needed here because the
+    top of a deep interior really is darker than the display window.
+    """
+    fy = np.linspace(0.0, 1.0, px)[:, None, None]
+    # Values stay well under the sunlit cladding they sit next to (~0.6): the
+    # brightest thing in a daylit street is not a shop window. A uniformly
+    # bright pane reads as backlit frosted glass, which is what the first
+    # version of this generator produced.
+    ceiling = np.array([0.52, 0.47, 0.40])
+    depth = np.array([0.09, 0.085, 0.09])
+    column = depth + (ceiling - depth) * np.clip(1.15 - 1.5 * fy, 0.0, 1.0)  # (px, 1, 3)
+    img = np.tile(column, (1, px, 1))
+    img *= 1.0 + 0.18 * _smooth_noise(rng, px, px / 10)[..., None]
+    # A lit ceiling line near the top and a back wall, so the eye reads depth.
+    img[: int(px * 0.10)] *= 1.7
+    # Fittings: shelving runs and a few bright displays.
+    for _ in range(rng.integers(4, 9)):
+        y0 = int(rng.integers(int(px * 0.15), int(px * 0.80)))
+        x0 = int(rng.integers(0, px - px // 5))
+        img[y0 : y0 + max(2, px // 22), x0 : x0 + px // 5] *= rng.uniform(1.4, 2.1)
+    # A dark floor band so the pane has a bottom edge rather than glowing out.
+    img[int(px * 0.88) :] *= 0.35
+    return np.clip(img * (0.65 + 0.35 * float(np.asarray(base).mean())), 0.0, 1.0)
+
+
 _GENERATORS = {
     "shelf": _tex_shelf,
     "panel": _tex_panel,
@@ -207,6 +291,7 @@ _GENERATORS = {
     "tile": _tex_tile,
     "pavement": _tex_pavement,
     "fabric": _tex_fabric,
+    "interior": _tex_interior,
 }
 
 
@@ -228,10 +313,26 @@ FLOOR_BY_RECIPE = {
 }
 
 
-def floor_texture(recipe: str, outdoor: bool) -> Image.Image | None:
+def floor_texture_kind(recipe: str) -> str | None:
+    """Texture kind for a recipe's floor; None -> checkerboard fallback."""
+    spec = FLOOR_BY_RECIPE.get(recipe)
+    return spec[0] if spec is not None else None
+
+
+def floor_texture(recipe: str, outdoor: bool, px: int = 512) -> Image.Image | None:
     """Per-recipe floor texture; None -> caller falls back to the checkerboard."""
     spec = FLOOR_BY_RECIPE.get(recipe)
     if spec is None:
         return None
     kind, color = spec
-    return texture_image(kind, color, texture_seed(recipe, kind), px=512)
+    return texture_image(kind, color, texture_seed(recipe, kind), px=px)
+
+
+def checker_texture(px: int = 512, tiles: int = 16, a: int = 200, b: int = 228) -> Image.Image:
+    """Neutral checkerboard used as the floor fallback when no recipe texture."""
+    tile = px // tiles
+    ys, xs = np.mgrid[0:px, 0:px]
+    checker = (((ys // tile) + (xs // tile)) % 2).astype(np.uint8)
+    img = np.where(checker[..., None] == 0, a, b).astype(np.uint8)
+    img = np.repeat(img, 3, axis=2)
+    return Image.fromarray(img)

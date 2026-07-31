@@ -25,14 +25,17 @@ folder overrides the instruction for language-conditioned policies.
 from __future__ import annotations
 
 import argparse
+import functools
 import queue
 import sys
 import time
+from collections import deque
 
 import numpy as np
 
 from waymark_sim import runners
 from waymark_sim.env import WaymarkEnv
+from waymark_sim.render.config import QUALITY_LEVELS
 
 # Policies that steer via Nav2 need the in-process ROS bridge.
 NAV2_POLICIES = ("nav2-plan", "nav2-closed")
@@ -48,6 +51,13 @@ def policy_path(policy, env: WaymarkEnv, active: bool) -> np.ndarray | None:
     return path if path is not None else env.active_path
 
 
+@functools.lru_cache(maxsize=4)
+def _beam_dirs(num_beams: int, angle_min: float, angle_increment: float) -> np.ndarray:
+    """Unit beam directions at yaw 0; beam angles are static across steps."""
+    angles = angle_min + np.arange(num_beams) * angle_increment
+    return np.stack([np.cos(angles), np.sin(angles)], axis=1)
+
+
 def scan_points(obs: dict, env: WaymarkEnv) -> np.ndarray | None:
     """World-frame lidar hit points (z slightly above the floor)."""
     if "lidar" not in obs:
@@ -55,11 +65,60 @@ def scan_points(obs: dict, env: WaymarkEnv) -> np.ndarray | None:
     ranges = np.asarray(obs["lidar"], dtype=np.float64)
     cfg = env.lidar_config
     hit = ranges < cfg.range_max * 0.999  # drop no-return beams
-    angles = cfg.angle_min + np.arange(len(ranges)) * cfg.angle_increment + env.true_pose[2]
-    xy = env.true_pose[:2] + ranges[hit, None] * np.stack(
-        [np.cos(angles[hit]), np.sin(angles[hit])], axis=1
-    )
+    yaw = env.true_pose[2]
+    c, s = np.cos(yaw), np.sin(yaw)
+    dirs = _beam_dirs(len(ranges), cfg.angle_min, cfg.angle_increment)[hit]
+    xy = env.true_pose[:2] + ranges[hit, None] * (dirs @ np.array([[c, s], [-s, c]]))
     return np.column_stack([xy, np.full(len(xy), 0.15)])
+
+
+class FpsMeter:
+    """Rolling effective loop rate over the last `window` iterations.
+
+    Measures full iteration periods (work + sleep), so under deadline pacing
+    a healthy run reads the nominal control rate and dips only when saturated.
+    """
+
+    def __init__(self, window: int = 25):
+        self._times: deque[float] = deque(maxlen=window)
+
+    def tick(self) -> float | None:
+        self._times.append(time.monotonic())
+        if len(self._times) < 2:
+            return None
+        return (len(self._times) - 1) / (self._times[-1] - self._times[0])
+
+
+class LoopTimer:
+    """Per-phase wall-clock accounting; one summary line every `report_every` steps."""
+
+    def __init__(self, report_every: int = 25):
+        self.report_every = report_every
+        self.totals: dict[str, float] = {}
+        self.maxima: dict[str, float] = {}
+        self._count = 0
+        self._t_report = time.monotonic()
+
+    def add(self, phase: str, seconds: float) -> None:
+        self.totals[phase] = self.totals.get(phase, 0.0) + seconds
+        self.maxima[phase] = max(self.maxima.get(phase, 0.0), seconds)
+
+    def step_done(self) -> None:
+        self._count += 1
+        if self._count % self.report_every:
+            return
+        elapsed = time.monotonic() - self._t_report
+        parts = " | ".join(
+            f"{name} {1e3 * total / self.report_every:.1f}/{1e3 * self.maxima[name]:.0f}"
+            for name, total in self.totals.items()
+        )
+        print(
+            f"[timing] {self.report_every / elapsed:.2f} Hz | mean/max ms: {parts}",
+            file=sys.stderr,
+        )
+        self.totals.clear()
+        self.maxima.clear()
+        self._t_report = time.monotonic()
 
 
 def main() -> None:
@@ -76,9 +135,26 @@ def main() -> None:
     parser.add_argument("--checkpoint", default=None, help="OmniVLA checkpoint dir")
     parser.add_argument("--replan-every", type=int, default=2, help="OmniVLA replan period")
     parser.add_argument("--no-camera", action="store_true", help="disable the camera wipe")
+    parser.add_argument(
+        "--quality",
+        default="high",
+        choices=QUALITY_LEVELS,
+        help="render quality preset (fast drops shadows/supersampling/architecture)",
+    )
     parser.add_argument("--export-map", default="out/ros_demo", help="map dir for Nav2")
     parser.add_argument("--speed", type=float, default=1.0, help="realtime factor")
     parser.add_argument("--record", type=str, default=None)
+    parser.add_argument(
+        "--timing",
+        action="store_true",
+        help="print per-phase loop timings every 25 steps (stderr)",
+    )
+    parser.add_argument(
+        "--pip-hz",
+        type=float,
+        default=2.0,
+        help="viewer front-camera refresh [Hz] when the policy takes no camera obs (0 disables)",
+    )
     parser.add_argument(
         "--max-steps", type=int, default=0, help="exit after N steps (0=run forever)"
     )
@@ -87,8 +163,14 @@ def main() -> None:
 
     need_bridge = args.policy in NAV2_POLICIES
 
-    env = runners.make_env(args.recipe, camera=not args.no_camera, policy=args.policy)
+    env = runners.make_env(
+        args.recipe, camera=not args.no_camera, policy=args.policy, quality=args.quality
+    )
     obs, info = env.reset(seed=args.seed)
+    if not args.no_camera and args.pip_hz > 0 and "front_rgb" not in obs:
+        # Build the render scene now (seconds at high quality); the first
+        # on-demand PiP frame would otherwise stall the loop mid-episode.
+        env.camera_frame("front_rgb", supersample=1, shadows=False)
 
     bridge = None
     if need_bridge:
@@ -113,7 +195,7 @@ def main() -> None:
     if not args.headless:
         from waymark_sim.viz.viser_app import VizServer
 
-        viz = VizServer(env, port=args.port, policy_label=args.policy)
+        viz = VizServer(env, port=args.port, policy_label=args.policy, quality=args.quality)
         viz.seed_input.value = args.seed
         viz.load_world()
         if args.autopilot:
@@ -130,6 +212,11 @@ def main() -> None:
     poses, actions = [], []
     control_dt = env.sim_config.control_dt / max(args.speed, 1e-3)
     steps = 0
+    timer = LoopTimer() if args.timing else None
+    fps_meter = FpsMeter()
+    pip_period = 1.0 / args.pip_hz if args.pip_hz > 0 else None
+    t_pip = 0.0
+    t_next = time.monotonic()
 
     try:
         while True:
@@ -180,22 +267,29 @@ def main() -> None:
             else:
                 active, mode = True, args.policy  # headless/rviz: always driving
 
+            t0 = time.perf_counter()
             if active:
                 action = policy(obs, info)
             elif mode == "teleop":
                 action = viz.teleop_action()
             else:
                 action = np.zeros(2, dtype=np.float32)
+            t1 = time.perf_counter()
 
             stepper = bridge.step if bridge is not None else env.step
             obs, _, _terminated, _truncated, info = stepper(action)
-            poses.append(env.true_pose)
-            if not isinstance(action, dict):
-                actions.append(np.asarray(action, dtype=np.float32))
+            if args.record:
+                poses.append(env.true_pose)
+                if not isinstance(action, dict):
+                    actions.append(np.asarray(action, dtype=np.float32))
             steps += 1
+            t2 = time.perf_counter()
 
             # -- update viewer ------------------------------------------------
+            fps = fps_meter.tick()
             status = f"{mode} | d_goal={info['distance_to_goal']:.2f} m"
+            if fps is not None:
+                status += f" | {fps:.1f} Hz"
             if info["success"]:
                 status += "  SUCCESS"
                 if active and viz is not None:
@@ -209,10 +303,44 @@ def main() -> None:
                 if "front_rgb" in obs:
                     viz.set_camera_image(obs["front_rgb"])
                 viz.set_status(status)
+            t3 = time.perf_counter()
+
+            # Image-blind policies carry no camera obs; render the viewer's
+            # picture-in-picture frame on demand instead -- throttled, only
+            # while a browser is attached, and without supersampling or
+            # shadows (it is a small preview, not an observation), which
+            # keeps the render inside the control period.
+            if (
+                viz is not None
+                and "front_rgb" not in obs
+                and pip_period is not None
+                and env.render_config is not None
+                and viz.has_clients()
+                and time.monotonic() - t_pip >= pip_period
+            ):
+                viz.set_camera_image(env.camera_frame("front_rgb", supersample=1, shadows=False))
+                t_pip = time.monotonic()
+            t4 = time.perf_counter()
+
+            if timer is not None:
+                timer.add("policy", t1 - t0)
+                timer.add("step", t2 - t1)
+                timer.add("viz", t3 - t2)
+                timer.add("pip", t4 - t3)
 
             if args.max_steps and steps >= args.max_steps:
                 break
-            time.sleep(control_dt)
+            # Deadline pacing (cf. scripts/ros/run_bridge.py): sleep only up to
+            # the next control tick instead of adding a fixed delay on top of
+            # the work done this iteration.
+            t_next += control_dt
+            now = time.monotonic()
+            if t_next < now - control_dt:
+                t_next = now  # more than a period behind: don't burst to catch up
+            time.sleep(max(0.0, t_next - now))
+            if timer is not None:
+                timer.add("sleep", max(0.0, t_next - now))
+                timer.step_done()
     except KeyboardInterrupt:
         pass
     finally:
