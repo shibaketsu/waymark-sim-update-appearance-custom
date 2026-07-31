@@ -22,11 +22,14 @@ def make_env(
     policy: str | None = None,
     max_lin_vel: float | None = None,
     lang: str | None = "en",
+    quality: str = "high",
 ) -> WaymarkEnv:
     """Build a WaymarkEnv.
 
-    camera=True adds front_rgb/goal_rgb/instruction + a RenderConfig (needed by
-    the language/image policies and the viewer's camera PiP). max_lin_vel
+    camera=True attaches a RenderConfig. Only OmniVLA consumes images, so only
+    policy="omnivla" puts front_rgb/goal_rgb in the observation dict (a full
+    render per step); for image-blind policies the renderer stays available
+    for on-demand viewer frames via WaymarkEnv.camera_frame. max_lin_vel
     defaults to 0.5 for OmniVLA (its trained/deployed regime; the env's
     waypoint pursuit would otherwise overshoot the ~0.7 m chunk at 1.0 m/s)
     and 1.0 otherwise.
@@ -36,8 +39,9 @@ def make_env(
     if camera:
         from waymark_sim.render.config import RenderConfig
 
-        obs_config = ObsConfig(front_rgb=True, goal_rgb=True, instruction=True)
-        render_config = RenderConfig()
+        render_config = RenderConfig(quality=quality)
+        camera_obs = policy == "omnivla"
+        obs_config = ObsConfig(front_rgb=camera_obs, goal_rgb=camera_obs, instruction=True)
     if max_lin_vel is None:
         max_lin_vel = 0.5 if policy == "omnivla" else 1.0
     return WaymarkEnv(

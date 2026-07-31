@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from waymark_sim.gen.generate import generate_world
-from waymark_sim.render.config import RenderConfig
+from waymark_sim.render.config import QUALITY_LEVELS, RenderConfig
 from waymark_sim.render.renderer import Renderer
 
 
@@ -21,6 +21,7 @@ def main() -> None:
     parser.add_argument("--recipe", default="supermarket")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path, default=Path("out/render"))
+    parser.add_argument("--quality", default="high", choices=QUALITY_LEVELS)
     args = parser.parse_args()
 
     world = generate_world(args.recipe, args.seed)
@@ -30,7 +31,9 @@ def main() -> None:
     rows = []
     labels = []
     for model, fov in (("pinhole", 60.0), ("pinhole", 110.0), ("fisheye", 110.0)):
-        config = RenderConfig(width=480, height=360, front_fov_x_deg=fov, front_model=model)
+        config = RenderConfig(
+            width=480, height=360, front_fov_x_deg=fov, front_model=model, quality=args.quality
+        )
         renderer = Renderer(world, config)
         row = [
             renderer.camera_obs("front_rgb", pose, goal),

@@ -225,3 +225,7 @@ checkpoints/
 
 # CC0 mesh assets (fetch with `pixi run fetch-assets`; manifest.yaml is tracked)
 src/waymark_sim/assets/meshes/**/*.glb
+
+# CC0 photo textures (fetch with `pixi run fetch-textures`; manifest.yaml is tracked)
+src/waymark_sim/assets/textures/**/*.jpg
+src/waymark_sim/assets/textures/**/*.png

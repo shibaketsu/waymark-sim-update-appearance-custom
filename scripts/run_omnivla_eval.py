@@ -28,7 +28,7 @@ def make_env(recipe: str, max_lin_vel: float = 0.5) -> WaymarkEnv:
     # max_lin_vel 0.5: OmniVLA is trained/deployed at ~0.3-0.5 m/s; the
     # env's waypoint pure pursuit would otherwise consume the ~0.7 m chunk
     # at 1.0 m/s, far outside the model's operating regime.
-    return runners.make_env(recipe, camera=True, max_lin_vel=max_lin_vel)
+    return runners.make_env(recipe, camera=True, policy="omnivla", max_lin_vel=max_lin_vel)
 
 
 def main() -> None:

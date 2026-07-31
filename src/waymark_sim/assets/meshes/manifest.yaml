@@ -2,8 +2,9 @@
 #
 # The .glb files are git-ignored; fetch them with `pixi run fetch-assets`
 # (downloads each source, normalizes to a single self-contained GLB via
-# trimesh, and verifies sha256 — see scripts/fetch_assets.py). `file` paths
-# are relative to this directory. sha256 is the hash of the *normalized* GLB.
+# trimesh, and verifies source_sha256 — see scripts/fetch_assets.py). `file`
+# paths are relative to this directory. source_sha256 is the hash of the
+# downloaded source bytes.
 #
 # Conventions (see gen/mesh_assets.py): glTF sources are +y up (up_axis: "+y",
 # the default); yaw_offset rotates the model, after the up-axis fix, so its
@@ -12,136 +13,82 @@
 # yaw_offset of +1.5707963 (verified against render previews). When a
 # footprint's long axis disagrees with the mesh's, the loader auto-rotates
 # -90 deg at fit time (render/assets.py) instead of stretching across axes.
-# scale_mode: stretch = fill footprint x height; uniform = isotropic inside
-# the box; height = isotropic anchored to entity height (lamps/trees/statues
-# may overhang the footprint — visual only, collision keeps the footprint).
+# scale_mode: stretch = fill footprint x height; uniform = isotropic fit to the
+# footprint's *xy*, free to stand taller than entity.height (that is the
+# catalog's semantic prism height, not a ceiling — a bench's 0.45 m is its
+# seat, and clamping to it rendered the 1.6 m mall bench at 0.59 m); height =
+# isotropic anchored to entity height (lamps/trees/statues may overhang the
+# footprint — visual only, collision keeps the footprint); repeat = the same
+# uniform xy fit, then tiled undistorted along the long axis (shelf runs,
+# fridge cases, counters — a footprint that is a row of units rather than one
+# object, which `stretch` renders as one absurd 5 m shelf).
 # tint: multiply entity.color_rgb into the material so color_choices
 # categories ("red vending machine") match their instruction text.
 #
+# single_instance: the source GLB is a showcase *scene* staging several copies
+# of the object, and the AABB of the whole scene is not the object's — five
+# calatheas fitted into a 0.5 x 0.5 m plant footprint rendered an 0.085 m
+# smear, and two hydrants spanned 0.87 m in a 0.34 m one. The loader keeps the
+# largest xy-overlap-connected cluster (which also halves the triangle count).
+# It is opt-in because the clustering is a heuristic: it cannot split
+# pine_tree_01, whose two canopies overlap in xy, and applied blindly it could
+# separate a lamp head from its pole. A copy is not always one cluster --
+# modular_street_seating is two decks sharing a set of pillars, and a deck
+# never touches a pillar's xy box -- so the kept cluster also absorbs the
+# ground-reaching clusters holding it up, and the crop is refused outright if
+# the result would still float. Note the crop runs at *load*, after
+# fetch_assets.py has already spread the triangle budget over every copy, so
+# the kept copy is at half the resolution it could be.
+#
 # Categories with color_choices whose look can't be tinted convincingly
 # (promo_bin, kiosk, flower_bed) plus fountain/info_board/walls/floors keep
-# the procedural prism textures.
+# the procedural prism textures. (Poly Haven has no fountain model; the plaza's
+# central landmark stays an extruded octagon with a stone texture.)
+#
+# Adding a variant to a category changes which GLB `choose_asset` picks for an
+# existing seed, so `mesh_asset` in a serialized world changes -- and nothing
+# else does. The hash is over (seed, entity_id) rather than a recipe RNG
+# stream precisely so that layout, goals and instructions cannot move; that is
+# asserted by test_asset_choice_is_the_only_thing_the_manifest_can_change.
 schema_version: 1
 categories:
-  shelf:
-    - key: km_shelf_bags
-      file: shelf/km_shelf_bags.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/mini-market/463f38da51-1729865423/kenney_mini-market.zip
-        member: Models/GLB format/shelf-bags.glb
-        license: CC0-1.0
-        attribution: Kenney Mini Market
-      sha256: 05e872abab59fc400bb704b01747add56e021a0b323015c6f7981ece4d4381a1
-      yaw_offset: 1.5707963
-    - key: km_shelf_boxes
-      file: shelf/km_shelf_boxes.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/mini-market/463f38da51-1729865423/kenney_mini-market.zip
-        member: Models/GLB format/shelf-boxes.glb
-        license: CC0-1.0
-        attribution: Kenney Mini Market
-      sha256: c943d825ebae5cb8a2e4f42ecad981f8661474d51872ec65bf4dcf158659aabc
-      yaw_offset: 1.5707963
-    - key: km_shelf_end
-      file: shelf/km_shelf_end.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/mini-market/463f38da51-1729865423/kenney_mini-market.zip
-        member: Models/GLB format/shelf-end.glb
-        license: CC0-1.0
-        attribution: Kenney Mini Market
-      sha256: 723365049faadaa50b63ed631f2fe86aff323c7d307241fc331f2719b4f53420
-      yaw_offset: 1.5707963
-  checkout:
-    - key: km_cash_register
-      file: checkout/km_cash_register.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/mini-market/463f38da51-1729865423/kenney_mini-market.zip
-        member: Models/GLB format/cash-register.glb
-        license: CC0-1.0
-        attribution: Kenney Mini Market
-      sha256: fab4c1755ad334429e05f425e583ac49e6e24b8320b72cbb93cea0acfe58af1d
-      yaw_offset: 1.5707963
-  fridge_case:
-    - key: km_freezers_standing
-      file: fridge_case/km_freezers_standing.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/mini-market/463f38da51-1729865423/kenney_mini-market.zip
-        member: Models/GLB format/freezers-standing.glb
-        license: CC0-1.0
-        attribution: Kenney Mini Market
-      sha256: 729bc03ae6b3d4c4028195a0165f07de138ca7c4ca6da49d04d0be117536353c
-      yaw_offset: 1.5707963
-    - key: km_freezer
-      file: fridge_case/km_freezer.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/mini-market/463f38da51-1729865423/kenney_mini-market.zip
-        member: Models/GLB format/freezer.glb
-        license: CC0-1.0
-        attribution: Kenney Mini Market
-      sha256: 37ec51aad31a8ae7dc0a63f5cd95e88ac4705e9902da2705bd1be0ee544a6e6a
-      yaw_offset: 1.5707963
-  vending_machine:
-    - key: km_bottle_return
-      file: vending_machine/km_bottle_return.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/mini-market/463f38da51-1729865423/kenney_mini-market.zip
-        member: Models/GLB format/bottle-return.glb
-        license: CC0-1.0
-        attribution: Kenney Mini Market
-      sha256: f91c8dcfd2a14fda86b6e1b20d29749427cd4eeb66be0d262e0e57007ae3b91b
-      yaw_offset: 1.5707963
-      tint: true
-  atm:
-    - key: km_bottle_return_atm
-      file: atm/km_bottle_return_atm.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/mini-market/463f38da51-1729865423/kenney_mini-market.zip
-        member: Models/GLB format/bottle-return.glb
-        license: CC0-1.0
-        attribution: Kenney Mini Market
-      sha256: f91c8dcfd2a14fda86b6e1b20d29749427cd4eeb66be0d262e0e57007ae3b91b
-      yaw_offset: 1.5707963
-      tint: true
-  cart_area:
-    - key: km_shopping_cart
-      file: cart_area/km_shopping_cart.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/mini-market/463f38da51-1729865423/kenney_mini-market.zip
-        member: Models/GLB format/shopping-cart.glb
-        license: CC0-1.0
-        attribution: Kenney Mini Market
-      sha256: 5dfdc3c4c027c939f9b2a4e4222f7c17270ba59a1fd1f4b968f6af6632e6cd0c
-      yaw_offset: 1.5707963
-      scale_mode: uniform
-  service_counter:
-    - key: kf_desk
-      file: service_counter/kf_desk.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/furniture-kit/440e0608a4-1677580847/kenney_furniture-kit.zip
-        member: Models/GLTF format/desk.glb
-        license: CC0-1.0
-        attribution: Kenney Furniture Kit
-      sha256: b23596ead9731cfa3f3faa55f1f5249ed2c990bc8620c727d833054ba040fb41
-      yaw_offset: 1.5707963
-    - key: kf_kitchen_bar
-      file: service_counter/kf_kitchen_bar.glb
-      source:
-        url: https://kenney.nl/media/pages/assets/furniture-kit/440e0608a4-1677580847/kenney_furniture-kit.zip
-        member: Models/GLTF format/kitchenBar.glb
-        license: CC0-1.0
-        attribution: Kenney Furniture Kit
-      sha256: 4329fd88e82a2e7825d97b2143fe7b42f223b9426b27235d0e064ac2fd1cbecd
-      yaw_offset: 1.5707963
   bench:
-    - key: kr_detail_bench
-      file: bench/kr_detail_bench.glb
+    - key: ph_painted_wooden_bench
+      file: bench/ph_painted_wooden_bench.glb
       source:
-        url: https://kenney.nl/media/pages/assets/retro-urban-kit/8314d4db22-1738147509/kenney_retro-urban-kit.zip
-        member: Models/GLB format/detail-bench.glb
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/painted_wooden_bench/painted_wooden_bench_1k.gltf
+        files:
+          "painted_wooden_bench.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/painted_wooden_bench/painted_wooden_bench.bin
+          "textures/painted_wooden_bench_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/painted_wooden_bench/painted_wooden_bench_arm_1k.jpg
+          "textures/painted_wooden_bench_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/painted_wooden_bench/painted_wooden_bench_diff_1k.jpg
+          "textures/painted_wooden_bench_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/painted_wooden_bench/painted_wooden_bench_nor_gl_1k.jpg
         license: CC0-1.0
-        attribution: Kenney Retro Urban Kit
-      sha256: e8edcc8429bf76862c3cf2b0514691a3f59e665016d22161a3f46e19bc7761f7
-      yaw_offset: 1.5707963
+        attribution: Poly Haven (Kirill Sannikov)
+      source_sha256: 54a30693ec70a40390c291d6999251e47a86e3444210f367cf2404303f74305c
+      scale_mode: uniform
+    - key: ph_modular_street_seating
+      file: bench/ph_modular_street_seating.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/modular_street_seating/modular_street_seating_1k.gltf
+        files:
+          "modular_street_seating.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/modular_street_seating/modular_street_seating.bin
+          "textures/modular_street_seating_armrests_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_armrests_arm_1k.jpg
+          "textures/modular_street_seating_armrests_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_armrests_diff_1k.jpg
+          "textures/modular_street_seating_armrests_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_armrests_nor_gl_1k.jpg
+          "textures/modular_street_seating_connectors_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_connectors_arm_1k.jpg
+          "textures/modular_street_seating_connectors_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_connectors_diff_1k.jpg
+          "textures/modular_street_seating_connectors_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_connectors_nor_gl_1k.jpg
+          "textures/modular_street_seating_supports_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_supports_arm_1k.jpg
+          "textures/modular_street_seating_supports_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_supports_diff_1k.jpg
+          "textures/modular_street_seating_supports_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_supports_nor_gl_1k.jpg
+          "textures/modular_street_seating_timber_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_timber_arm_1k.jpg
+          "textures/modular_street_seating_timber_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_timber_diff_1k.jpg
+          "textures/modular_street_seating_timber_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_street_seating/modular_street_seating_timber_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven
+      source_sha256: 5c9b0bef5438bb08582fcc90bbf271accba34cb5379be2db348957e51b6c5a89
+      scale_mode: repeat
+      single_instance: true
   plant:
     - key: ph_potted_plant_01
       file: plant/ph_potted_plant_01.glb
@@ -157,7 +104,7 @@ categories:
           "textures/potted_plant_01_pot_rough_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_01/potted_plant_01_pot_rough_1k.jpg
         license: CC0-1.0
         attribution: Poly Haven (Rico Cilliers)
-      sha256: 6e3455f4da02c7cabf462f512b0a976cd08073e93ce71199d48389d174b95bc9
+      source_sha256: 28bff9b2b69d1cd022af8213787527689386dcbe4b95ba3c02aaa4ea845f9759
       scale_mode: uniform
     - key: ph_potted_plant_02
       file: plant/ph_potted_plant_02.glb
@@ -173,7 +120,7 @@ categories:
           "textures/potted_plant_02_pot_rough_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_pot_rough_1k.jpg
         license: CC0-1.0
         attribution: Poly Haven (Rico Cilliers)
-      sha256: 30aaae6da9bb44f975094eabc57b5d5009b26851165530c82fc8075d715c76ad
+      source_sha256: 38f436470f61da86ba4a1146757b0256672f2d64320849ba03295b9cd8470605
       scale_mode: uniform
     - key: ph_potted_plant_04
       file: plant/ph_potted_plant_04.glb
@@ -186,11 +133,43 @@ categories:
           "textures/potted_plant_04_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_04/potted_plant_04_nor_gl_1k.jpg
         license: CC0-1.0
         attribution: Poly Haven (Rico Cilliers)
-      sha256: 9142d0fd4fc4b5be7c42e04c16d2f60ba70a1c05c5bb58adbfc1751959db55c9
+      source_sha256: 75bf6957c858a75e0ca66c5952ad4bdb5157664ca509d8c732f044191df64229
       scale_mode: uniform
+    - key: ph_pachira_aquatica_01
+      file: plant/ph_pachira_aquatica_01.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/pachira_aquatica_01/pachira_aquatica_01_1k.gltf
+        files:
+          "pachira_aquatica_01.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/pachira_aquatica_01/pachira_aquatica_01.bin
+          "textures/pachira_aquatica_01_bark_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pachira_aquatica_01/pachira_aquatica_01_bark_arm_1k.jpg
+          "textures/pachira_aquatica_01_bark_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pachira_aquatica_01/pachira_aquatica_01_bark_diff_1k.jpg
+          "textures/pachira_aquatica_01_bark_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pachira_aquatica_01/pachira_aquatica_01_bark_nor_gl_1k.jpg
+          "textures/pachira_aquatica_01_leaves_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pachira_aquatica_01/pachira_aquatica_01_leaves_arm_1k.jpg
+          "textures/pachira_aquatica_01_leaves_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pachira_aquatica_01/pachira_aquatica_01_leaves_diff_1k.jpg
+          "textures/pachira_aquatica_01_leaves_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pachira_aquatica_01/pachira_aquatica_01_leaves_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven (Rob Tuytel, Rico Cilliers)
+      source_sha256: c05009d845bbd6d79331e781adbc4eb1af1429bbe9ce034ce4fe902448232e11
+      scale_mode: uniform
+      single_instance: true
+    - key: ph_calathea_orbifolia_01
+      file: plant/ph_calathea_orbifolia_01.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/calathea_orbifolia_01/calathea_orbifolia_01_1k.gltf
+        files:
+          "calathea_orbifolia_01.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/calathea_orbifolia_01/calathea_orbifolia_01.bin
+          "textures/calathea_orbifolia_01_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/calathea_orbifolia_01/calathea_orbifolia_01_arm_1k.jpg
+          "textures/calathea_orbifolia_01_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/calathea_orbifolia_01/calathea_orbifolia_01_diff_1k.jpg
+          "textures/calathea_orbifolia_01_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/calathea_orbifolia_01/calathea_orbifolia_01_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven (Rob Tuytel, Rico Cilliers)
+      source_sha256: 4101ba866305a6278d9a17c8d1db2a4e9dbb5258a0b169224dd581ea1276f360
+      scale_mode: uniform
+      single_instance: true
   planter:
     - key: ph_planter_box_01
       file: planter/ph_planter_box_01.glb
+      scale_mode: uniform
       source:
         url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/planter_box_01/planter_box_01_1k.gltf
         files:
@@ -200,9 +179,10 @@ categories:
           "textures/planter_box_01_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/planter_box_01/planter_box_01_nor_gl_1k.jpg
         license: CC0-1.0
         attribution: Poly Haven (Rico Cilliers)
-      sha256: d5894a5ecd80af9bb0f9c713f3062d64014ae1d9919ba0426af68d350ac55326
+      source_sha256: 03cab10f8c7465bee86f5591313748c7ca14f89cfcd705ba472063a28c31209e
     - key: ph_planter_box_02
       file: planter/ph_planter_box_02.glb
+      scale_mode: uniform
       source:
         url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/planter_box_02/planter_box_02_1k.gltf
         files:
@@ -212,7 +192,20 @@ categories:
           "textures/planter_box_02_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/planter_box_02/planter_box_02_nor_gl_1k.jpg
         license: CC0-1.0
         attribution: Poly Haven (Rico Cilliers)
-      sha256: 66fedb0885c4a59581f351cb2f95ebc895520266ce81e68f401648f608491509
+      source_sha256: c7d472f55489ffce9e78371ff4d0aaf14e13d17421e937c7c9d0f18d1bcac2ee
+    - key: ph_planter_box_03
+      file: planter/ph_planter_box_03.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/planter_box_03/planter_box_03_1k.gltf
+        files:
+          "planter_box_03.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/planter_box_03/planter_box_03.bin
+          "textures/planter_box_03_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/planter_box_03/planter_box_03_arm_1k.jpg
+          "textures/planter_box_03_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/planter_box_03/planter_box_03_diff_1k.jpg
+          "textures/planter_box_03_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/planter_box_03/planter_box_03_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven (James Ray Cock)
+      source_sha256: e189e84010d7c0733882ab8891544b741dc28b59712afecec6407c5a786b3e12
+      scale_mode: uniform
   statue:
     - key: ph_gothic_statue
       file: statue/ph_gothic_statue.glb
@@ -225,7 +218,7 @@ categories:
           "textures/gothic_statue_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/gothic_statue/gothic_statue_nor_gl_1k.jpg
         license: CC0-1.0
         attribution: Poly Haven
-      sha256: 635c3d5657b0ab4dd2be52618004940e7158444efe9b513be0e4cd4cecacb0d6
+      source_sha256: 387537fc8d2120233386d1bdfa4f2fc78aedcdf5123429f86cb258d8f77958db
       scale_mode: height
     - key: ph_concrete_cat
       file: statue/ph_concrete_cat.glb
@@ -238,7 +231,33 @@ categories:
           "textures/concrete_cat_statue_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/concrete_cat_statue/concrete_cat_statue_nor_gl_1k.jpg
         license: CC0-1.0
         attribution: Poly Haven
-      sha256: d8e4523d996286f5e79ef51fefc9f4dc86d03b9652d8f554dbfee13540a55c94
+      source_sha256: ef72f3cf889613c21013bd178e07b9bd40334ae0391b0eaffd538d46e5cdb3e7
+      scale_mode: height
+    - key: ph_horse_statue_01
+      file: statue/ph_horse_statue_01.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/horse_statue_01/horse_statue_01_1k.gltf
+        files:
+          "horse_statue_01.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/horse_statue_01/horse_statue_01.bin
+          "textures/horse_statue_01_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/horse_statue_01/horse_statue_01_arm_1k.jpg
+          "textures/horse_statue_01_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/horse_statue_01/horse_statue_01_diff_1k.jpg
+          "textures/horse_statue_01_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/horse_statue_01/horse_statue_01_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven (Rico Cilliers)
+      source_sha256: b8a6c29358700439da83d95c585dab4f938b8d5d4c2dde25607b142881e9a786
+      scale_mode: height
+    - key: ph_marble_bust_01
+      file: statue/ph_marble_bust_01.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/marble_bust_01/marble_bust_01_1k.gltf
+        files:
+          "marble_bust_01.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/marble_bust_01/marble_bust_01.bin
+          "textures/marble_bust_01_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/marble_bust_01/marble_bust_01_diff_1k.jpg
+          "textures/marble_bust_01_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/marble_bust_01/marble_bust_01_nor_gl_1k.jpg
+          "textures/marble_bust_01_rough_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/marble_bust_01/marble_bust_01_rough_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven (Rico Cilliers)
+      source_sha256: 71515f3e50f4a6b3aa5561bb42740e1d11766921e77e91a2dbade0059a3cfc3d
       scale_mode: height
   tree:
     - key: ph_quiver_tree_01
@@ -255,16 +274,86 @@ categories:
           "textures/quiver_tree_01_trunk_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/quiver_tree_01/quiver_tree_01_trunk_nor_gl_1k.jpg
         license: CC0-1.0
         attribution: Poly Haven (Rico Cilliers)
-      sha256: dd0b9bce97b62fc8457e19aa49c41f051da7752ea14d32f1a362fff4a8423102
+      source_sha256: c6e2106703d28cff34de9f1e1f978d155f22ab0d601d20558960f00bcf0328fa
       scale_mode: height
-    - key: kr_tree_park_large
-      file: tree/kr_tree_park_large.glb
+    - key: ph_island_tree_01
+      file: tree/ph_island_tree_01.glb
       source:
-        url: https://kenney.nl/media/pages/assets/retro-urban-kit/8314d4db22-1738147509/kenney_retro-urban-kit.zip
-        member: Models/GLB format/tree-park-large.glb
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/island_tree_01/island_tree_01_1k.gltf
+        files:
+          "island_tree_01.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/island_tree_01/island_tree_01.bin
+          "textures/island_tree_01_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_01/island_tree_01_arm_1k.jpg
+          "textures/island_tree_01_branches_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_01/island_tree_01_branches_arm_1k.jpg
+          "textures/island_tree_01_branches_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_01/island_tree_01_branches_diff_1k.jpg
+          "textures/island_tree_01_branches_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_01/island_tree_01_branches_nor_gl_1k.jpg
+          "textures/island_tree_01_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_01/island_tree_01_diff_1k.jpg
+          "textures/island_tree_01_leaves_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_01/island_tree_01_leaves_arm_1k.jpg
+          "textures/island_tree_01_leaves_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_01/island_tree_01_leaves_diff_1k.jpg
+          "textures/island_tree_01_leaves_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_01/island_tree_01_leaves_nor_gl_1k.jpg
+          "textures/island_tree_01_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_01/island_tree_01_nor_gl_1k.jpg
         license: CC0-1.0
-        attribution: Kenney Retro Urban Kit
-      sha256: d44c909cfa0a7f3a2e45f69b315c98d1359b6c88e081715d7d8f1554505adf47
+        attribution: Poly Haven (Rob Tuytel, Rico Cilliers)
+      source_sha256: 602082626d59ec9c290bcda1710b8a4fb702ac938a011ecd0d2cf274ccbb245d
+      scale_mode: height
+    - key: ph_island_tree_02
+      file: tree/ph_island_tree_02.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/island_tree_02/island_tree_02_1k.gltf
+        files:
+          "island_tree_02.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/island_tree_02/island_tree_02.bin
+          "textures/island_tree_02_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_02/island_tree_02_arm_1k.jpg
+          "textures/island_tree_02_branches_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_02/island_tree_02_branches_arm_1k.jpg
+          "textures/island_tree_02_branches_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_02/island_tree_02_branches_diff_1k.jpg
+          "textures/island_tree_02_branches_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_02/island_tree_02_branches_nor_gl_1k.jpg
+          "textures/island_tree_02_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_02/island_tree_02_diff_1k.jpg
+          "textures/island_tree_02_leaves_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_02/island_tree_02_leaves_arm_1k.jpg
+          "textures/island_tree_02_leaves_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_02/island_tree_02_leaves_diff_1k.jpg
+          "textures/island_tree_02_leaves_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_02/island_tree_02_leaves_nor_gl_1k.jpg
+          "textures/island_tree_02_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/island_tree_02/island_tree_02_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven (Rob Tuytel, Rico Cilliers)
+      source_sha256: 78e79848865547d43a74a755f818726e2aa6f1f4f342fcae073841afe7c31f49
+      scale_mode: height
+    - key: ph_jacaranda_tree
+      file: tree/ph_jacaranda_tree.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/jacaranda_tree/jacaranda_tree_1k.gltf
+        files:
+          "jacaranda_tree.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/jacaranda_tree/jacaranda_tree.bin
+          "textures/jacaranda_tree_branches_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/jacaranda_tree/jacaranda_tree_branches_arm_1k.jpg
+          "textures/jacaranda_tree_branches_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/jacaranda_tree/jacaranda_tree_branches_diff_1k.jpg
+          "textures/jacaranda_tree_branches_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/jacaranda_tree/jacaranda_tree_branches_nor_gl_1k.jpg
+          "textures/jacaranda_tree_leaves_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/jacaranda_tree/jacaranda_tree_leaves_arm_1k.jpg
+          "textures/jacaranda_tree_leaves_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/jacaranda_tree/jacaranda_tree_leaves_diff_1k.jpg
+          "textures/jacaranda_tree_leaves_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/jacaranda_tree/jacaranda_tree_leaves_nor_gl_1k.jpg
+          "textures/jacaranda_tree_trunk_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/jacaranda_tree/jacaranda_tree_trunk_arm_1k.jpg
+          "textures/jacaranda_tree_trunk_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/jacaranda_tree/jacaranda_tree_trunk_diff_1k.jpg
+          "textures/jacaranda_tree_trunk_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/jacaranda_tree/jacaranda_tree_trunk_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven (Rob Tuytel, Rico Cilliers)
+      source_sha256: 3dd9f2254a2900dbb631c3850268733338a30003395fca6218fad8eb198d17a3
+      scale_mode: height
+    - key: ph_pine_tree_01
+      file: tree/ph_pine_tree_01.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/pine_tree_01/pine_tree_01_1k.gltf
+        files:
+          "pine_tree_01.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/pine_tree_01/pine_tree_01.bin
+          "textures/pine_tree_01_bark_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_bark_arm_1k.jpg
+          "textures/pine_tree_01_bark_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_bark_diff_1k.jpg
+          "textures/pine_tree_01_bark_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_bark_nor_gl_1k.jpg
+          "textures/pine_tree_01_trunk_a_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_trunk_a_arm_1k.jpg
+          "textures/pine_tree_01_trunk_a_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_trunk_a_diff_1k.jpg
+          "textures/pine_tree_01_trunk_a_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_trunk_a_nor_gl_1k.jpg
+          "textures/pine_tree_01_trunk_b_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_trunk_b_arm_1k.jpg
+          "textures/pine_tree_01_trunk_b_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_trunk_b_diff_1k.jpg
+          "textures/pine_tree_01_trunk_b_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_trunk_b_nor_gl_1k.jpg
+          "textures/pine_tree_01_twig_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_twig_arm_1k.jpg
+          "textures/pine_tree_01_twig_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_twig_diff_1k.jpg
+          "textures/pine_tree_01_twig_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pine_tree_01/pine_tree_01_twig_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven (Rob Tuytel, Rico Cilliers)
+      source_sha256: 5fcd595363f55e4084d904c090b0915cc9c98debc2649e14a17d1a05405cde73
       scale_mode: height
   street_lamp:
     - key: ph_street_lamp_01
@@ -278,5 +367,68 @@ categories:
           "textures/street_lamp_01_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/street_lamp_01/street_lamp_01_nor_gl_1k.jpg
         license: CC0-1.0
         attribution: Poly Haven
-      sha256: 23b9185e620c3e374204118ee47edcfd28a7b138367bba412522ef5a13b43d13
+      source_sha256: 51ebb98a0296c509ca983bde04f0ae6a943f87ab74606eca50f0135cfd6980e1
+      scale_mode: height
+    - key: ph_street_lamp_02
+      file: street_lamp/ph_street_lamp_02.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/street_lamp_02/street_lamp_02_1k.gltf
+        files:
+          "street_lamp_02.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/street_lamp_02/street_lamp_02.bin
+          "textures/street_lamp_02_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/street_lamp_02/street_lamp_02_arm_1k.jpg
+          "textures/street_lamp_02_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/street_lamp_02/street_lamp_02_diff_1k.jpg
+          "textures/street_lamp_02_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/street_lamp_02/street_lamp_02_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven (Josh Dean)
+      source_sha256: 481dff0c6943e84ef52d3932fe46d4b799ee0fa63c65f2dc12a6e782f45ca89b
+      scale_mode: height
+  trash_bin:
+    - key: ph_metal_trash_can
+      file: trash_bin/ph_metal_trash_can.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/metal_trash_can/metal_trash_can_1k.gltf
+        files:
+          "metal_trash_can.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/metal_trash_can/metal_trash_can.bin
+          "textures/metal_trash_can_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/metal_trash_can/metal_trash_can_arm_1k.jpg
+          "textures/metal_trash_can_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/metal_trash_can/metal_trash_can_diff_1k.jpg
+          "textures/metal_trash_can_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/metal_trash_can/metal_trash_can_nor_gl_1k.jpg
+          "textures/metal_trash_can_rust_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/metal_trash_can/metal_trash_can_rust_arm_1k.jpg
+          "textures/metal_trash_can_rust_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/metal_trash_can/metal_trash_can_rust_diff_1k.jpg
+          "textures/metal_trash_can_rust_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/metal_trash_can/metal_trash_can_rust_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven
+      source_sha256: 17f7a1a9a3f4d55964b9bb7e08443600a00bc13848a9880ac019723118615970
+      scale_mode: uniform
+      single_instance: true
+  hydrant:
+    - key: ph_fire_hydrant
+      file: hydrant/ph_fire_hydrant.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/fire_hydrant/fire_hydrant_1k.gltf
+        files:
+          "fire_hydrant.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/fire_hydrant/fire_hydrant.bin
+          "textures/fire_hydrant_aged_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fire_hydrant/fire_hydrant_aged_arm_1k.jpg
+          "textures/fire_hydrant_aged_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fire_hydrant/fire_hydrant_aged_diff_1k.jpg
+          "textures/fire_hydrant_aged_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fire_hydrant/fire_hydrant_aged_nor_gl_1k.jpg
+          "textures/fire_hydrant_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fire_hydrant/fire_hydrant_arm_1k.jpg
+          "textures/fire_hydrant_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fire_hydrant/fire_hydrant_diff_1k.jpg
+          "textures/fire_hydrant_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fire_hydrant/fire_hydrant_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven
+      source_sha256: 2e9af352456d38ce8eb770bf8ff3e6123aa105f7ce5a3b2ef1de0c8352753ae5
+      scale_mode: height
+      single_instance: true
+  wet_floor_sign:
+    - key: ph_WetFloorSign_01
+      file: wet_floor_sign/ph_WetFloorSign_01.glb
+      source:
+        url: https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/WetFloorSign_01/WetFloorSign_01_1k.gltf
+        files:
+          "WetFloorSign_01.bin": https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/WetFloorSign_01/WetFloorSign_01.bin
+          "textures/WetFloorSign_01_arm_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WetFloorSign_01/WetFloorSign_01_arm_1k.jpg
+          "textures/WetFloorSign_01_diff_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WetFloorSign_01/WetFloorSign_01_diff_1k.jpg
+          "textures/WetFloorSign_01_nor_gl_1k.jpg": https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WetFloorSign_01/WetFloorSign_01_nor_gl_1k.jpg
+        license: CC0-1.0
+        attribution: Poly Haven
+      source_sha256: f09ba2d927d1ec0204cb561854329b9bd5625f27634f7b4660f483c3c0c6735b
       scale_mode: height

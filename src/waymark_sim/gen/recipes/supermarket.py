@@ -39,10 +39,13 @@ from waymark_sim.gen.common import (
     box_entity,
     goal_in_front,
     navigable_from_entities,
+    place_clutter,
+    random_free_pose,
 )
 from waymark_sim.gen.recipes import register
 
 DEFAULTS = {
+    "n_clutter": 5,
     "width": 30.0,
     "depth": 20.0,
     "wall_thickness": 0.2,
@@ -57,6 +60,12 @@ DEFAULTS = {
     "map_resolution": 0.05,
     "lang": "en",
 }
+
+CLUTTER_SPECS = [
+    ("trash_bin", 0.5, 0.5, 0.9),
+    ("wet_floor_sign", 0.42, 0.42, 0.65),
+]
+CLUTTER_HOSTS = ("shelf", "fridge_case")
 
 # (key, en, ja, floormap accent RGB)
 DEPARTMENTS = [
@@ -150,6 +159,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                     texture=shelf_spec.texture,
                     names={"en": f"{en} shelf", "ja": f"{ja}の棚"},
                     semantics={"department": key, "row": str(i)},
+                    is_landmark=suffix == "a",  # one goal-able half per department
                 )
             )
 
@@ -330,14 +340,27 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
 
     # -- navigable / spawn / goals --------------------------------------------------------
     interior = shapely_box(t, t, w - t, d - t)
-    navigable = navigable_from_entities(interior, entities)
-
     robot_radius = float(cfg["robot_radius"])
-    spawn = (
-        3.2 + float(rng_spawn.uniform(-0.3, 0.3)),
-        1.3 + float(rng_spawn.uniform(-0.2, 0.2)),
-        np.pi / 2,
+    spawn = random_free_pose(interior, entities, rng_spawn, robot_radius)
+    # Floor clutter last, on its own RNG substream so every draw above
+    # stays byte-identical and existing layouts do not move. Keep clear of the
+    # spawn point too, or clutter could be placed on top of it.
+    entities.extend(
+        place_clutter(
+            entities,
+            interior,
+            named_rng(seed, "clutter", attempt),
+            robot_radius,
+            CLUTTER_SPECS,
+            int(cfg["n_clutter"]),
+            CLUTTER_HOSTS,
+            avoid=[
+                spawn[:2],
+                *[goal_in_front(e, robot_radius).pose[:2] for e in entities if e.is_landmark],
+            ],
+        )
     )
+    navigable = navigable_from_entities(interior, entities)
     goals = [goal_in_front(e, robot_radius) for e in entities if e.is_landmark]
 
     # -- structural nav graph hint: corridor grid ------------------------------------

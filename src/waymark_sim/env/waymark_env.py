@@ -16,9 +16,12 @@ is returned in the reset() info dict.
 from __future__ import annotations
 
 import string
+from collections import OrderedDict
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 import gymnasium as gym
+import networkx as nx
 import numpy as np
 from gymnasium import spaces
 
@@ -31,9 +34,23 @@ from waymark_sim.core.types import GoalSpec, World
 from waymark_sim.core.world_index import WorldGeometryIndex
 from waymark_sim.env.actions import PurePursuit, parse_action
 from waymark_sim.gen.generate import generate_world
-from waymark_sim.maps.floorplan import FloorMapRenderer, semantic_channels
+from waymark_sim.maps.floorplan import FloorMapRenderer, FloorMapResult, semantic_channels
 from waymark_sim.maps.navgraph import build_nav_graph, nav_graph_to_json
 from waymark_sim.maps.occupancy import OccupancyGrid
+
+
+@dataclass
+class _DerivedWorldData:
+    """Everything `_init_world` builds that's a pure function of a `World`
+    (+ the env's own fixed settings) -- cached per `world.world_id` so
+    revisiting a seed already seen by this env instance skips rebuilding it."""
+
+    index: WorldGeometryIndex
+    checker: CollisionChecker
+    grid: OccupancyGrid
+    inflated: OccupancyGrid
+    floor_map: FloorMapResult
+    nav_graph: nx.Graph
 
 
 class WaymarkEnv(gym.Env):
@@ -50,6 +67,7 @@ class WaymarkEnv(gym.Env):
         render_config=None,  # RenderConfig | None; None = renderer not initialized
         floor_map_resolution: float = 0.05,
         lang: str | None = None,
+        world_cache_size: int = 16,
     ):
         super().__init__()
         if sim_config is None:
@@ -64,6 +82,11 @@ class WaymarkEnv(gym.Env):
         self.render_config = render_config
         self.floor_map_resolution = floor_map_resolution
         self.lang = lang
+        # Per-instance cache of world_id -> derived geometry/grid/floor-map/nav
+        # graph, so resetting back to a seed already seen by this env skips
+        # rebuilding them. 0 disables (always rebuild fresh).
+        self._world_cache_size = world_cache_size
+        self._derived_cache: OrderedDict[str, _DerivedWorldData] = OrderedDict()
 
         if obs_config.camera_keys_enabled() and render_config is None:
             raise ValueError(
@@ -134,16 +157,40 @@ class WaymarkEnv(gym.Env):
         self._world = world
         self.lidar_config = self._resolve_lidar_config(world)
         self.lidar = Lidar(self.lidar_config)
-        self._index = WorldGeometryIndex(world)
-        radius = self.sim_config.robot_radius or world.robot_radius
-        self._checker = CollisionChecker(self._index, radius)
-        resolution = world.config.get("map_resolution", 0.05)
-        self._grid = OccupancyGrid.from_world(world, resolution)
-        self._inflated = self._grid.inflated(radius + 0.05)
+
+        cached = self._derived_cache.get(world.world_id) if self._world_cache_size else None
+        if cached is None:
+            radius = self.sim_config.robot_radius or world.robot_radius
+            index = WorldGeometryIndex(world)
+            checker = CollisionChecker(index, radius)
+            resolution = world.config.get("map_resolution", 0.05)
+            grid = OccupancyGrid.from_world(world, resolution)
+            inflated = grid.inflated(radius + 0.05)
+            floor_map = FloorMapRenderer(
+                world,
+                resolution=self.floor_map_resolution,
+                lang=self.lang or world.config.get("lang", "en"),
+            ).render()
+            nav_graph = build_nav_graph(world, grid)
+            cached = _DerivedWorldData(index, checker, grid, inflated, floor_map, nav_graph)
+            if self._world_cache_size:
+                self._derived_cache[world.world_id] = cached
+                if len(self._derived_cache) > self._world_cache_size:
+                    self._derived_cache.popitem(last=False)
+        else:
+            self._derived_cache.move_to_end(world.world_id)
+
+        self._index = cached.index
+        self._checker = cached.checker
+        self._grid = cached.grid
+        self._inflated = cached.inflated
+        self._floor_map = cached.floor_map
+        # Hand out an independent copy: callers get this graph via
+        # get_nav_graph()/info["nav_graph"] and networkx graphs are mutable,
+        # so a caller's edit must never leak into the cache.
+        self._nav_graph = cached.nav_graph.copy()
         self._goal: GoalSpec = world.goal
         self._instruction_override: str | None = None
-        self._floor_map = None
-        self._nav_graph = None
         self._pursuit = PurePursuit(v_max=self.sim_config.max_lin_vel)
         if self._renderer is not None:
             self._renderer.set_world(world)
@@ -198,9 +245,27 @@ class WaymarkEnv(gym.Env):
         return self._build_obs(), reward, terminated, truncated, self._build_info()
 
     def render(self):
-        if self._renderer is None:
+        if self.render_config is None:
             raise RuntimeError("render_config not set; construct with render/RenderConfig")
         return self._camera_obs("third_rgb")
+
+    def camera_frame(
+        self,
+        key: str = "front_rgb",
+        *,
+        supersample: int | None = None,
+        shadows: bool | None = None,
+    ):
+        """Render a camera image on demand, outside the observation dict.
+
+        For viewers (the viser picture-in-picture) attached to policies that
+        take no camera obs: the render happens at the viewer's own rate
+        instead of inside every step(). supersample=1, shadows=False renders
+        a cheap preview.
+        """
+        if self.render_config is None:
+            raise RuntimeError("render_config not set; construct with render/RenderConfig")
+        return self._camera_obs(key, supersample=supersample, shadows=shadows)
 
     def close(self):
         if self._renderer is not None:
@@ -271,12 +336,16 @@ class WaymarkEnv(gym.Env):
             ).render()
         return self._floor_map
 
-    def _camera_obs(self, key: str) -> np.ndarray:
+    def _camera_obs(
+        self, key: str, *, supersample: int | None = None, shadows: bool | None = None
+    ) -> np.ndarray:
         if self._renderer is None:
             from waymark_sim.render.renderer import Renderer
 
             self._renderer = Renderer(self._world, self.render_config)
-        return self._renderer.camera_obs(key, self._pose, self._goal)
+        return self._renderer.camera_obs(
+            key, self._pose, self._goal, supersample=supersample, shadows=shadows
+        )
 
     def _build_obs(self) -> dict[str, Any]:
         cfg = self.obs_config

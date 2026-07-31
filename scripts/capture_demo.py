@@ -8,9 +8,10 @@ the frames with ffmpeg. Used to produce the docs/README demo media.
     pixi run -e omnivla capture-omnivla         # OmniVLA,     omnivla env (GPU)
     pixi run -e full capture-nav2               # Nav2 closed loop, full env
 
-The offscreen pyrender scene has no robot/goal/path of its own, so this script
-injects them per frame into a dedicated high-res Renderer and views the whole
-world from a fixed oblique bird's-eye camera.
+The Renderer owns the robot (`set_robot_visible` / `set_robot_pose`) but not the
+goal beacon or the routes, so this script injects those per frame into a
+dedicated high-res Renderer and views the whole world from a fixed oblique
+bird's-eye camera.
 """
 
 from __future__ import annotations
@@ -29,10 +30,8 @@ import trimesh
 from PIL import Image, ImageDraw, ImageFont
 
 from waymark_sim import runners
-from waymark_sim.core.frames import se3_from_se2
 from waymark_sim.render._gl import pyrender
-from waymark_sim.render.config import CameraModel, RenderConfig
-from waymark_sim.render.mesh import robot_mesh
+from waymark_sim.render.config import QUALITY_LEVELS, CameraModel, RenderConfig
 from waymark_sim.render.renderer import Renderer
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -202,6 +201,7 @@ def main() -> None:
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--fov", type=float, default=50.0)
+    ap.add_argument("--quality", default="high", choices=QUALITY_LEVELS)
     ap.add_argument("--elev", type=float, default=52.0, help="camera elevation angle [deg]")
     ap.add_argument("--azim", type=float, default=32.0, help="camera azimuth [deg]")
     ap.add_argument("--fps", type=int, default=12)
@@ -236,15 +236,18 @@ def main() -> None:
     policy.reset(obs, info)
 
     world = env.get_world()
-    cfg = RenderConfig(width=args.width, height=args.height)
+    cfg = RenderConfig(width=args.width, height=args.height, quality=args.quality)
     rend = Renderer(world, cfg)
+    # The clip is shot from a bird's-eye view, which an indoor ceiling would fill.
+    rend.set_ceiling_visible(False)
+    # Sticky for the whole run: this viewpoint never goes through `camera_obs`,
+    # which is the only other thing that touches the flag.
+    rend.set_robot_visible(True)
     cam = CameraModel(width=args.width, height=args.height, fov_x_deg=args.fov)
     cam_pose = overview_camera(world.bounds, cam, args.elev, args.azim)
 
     scene = rend.scene
     scene.add(goal_marker(env.goal, env.goal.radius), name="goal")
-    robot = pyrender.Mesh.from_trimesh(robot_mesh(env.robot_radius), smooth=False)
-    robot_node = scene.add(robot, pose=se3_from_se2(env.true_pose), name="robot")
     path_node = trail_node = None
 
     frame_dir = REPO_ROOT / "out" / "_demo_frames" / args.policy
@@ -260,7 +263,7 @@ def main() -> None:
 
     def capture(status: str, ok: bool) -> None:
         nonlocal path_node, trail_node, n_frames
-        scene.set_pose(robot_node, se3_from_se2(env.true_pose))
+        rend.set_robot_pose(env.true_pose)
         for node in (path_node, trail_node):
             if node is not None:
                 scene.remove_node(node)

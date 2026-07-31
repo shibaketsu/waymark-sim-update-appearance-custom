@@ -51,3 +51,41 @@ def test_supermarket_100_seeds():
         world = generate_world("supermarket", seed)
         retries.append(world.meta["retries"])
     assert np.mean(retries) < 1.0  # nearly all seeds succeed on the first attempt
+
+
+# -- floor clutter --------------------------------------------------------------
+
+CLUTTER_CATEGORIES = ("trash_bin", "hydrant", "wet_floor_sign")
+
+
+@pytest.mark.parametrize("recipe", ("supermarket", "mall", "plaza"))
+@pytest.mark.parametrize("seed", range(4))
+def test_clutter_is_purely_additive(recipe, seed):
+    """Clutter draws from its own `named_rng` substream, so adding it must not
+    move a single existing entity, the spawn, or the goal pool. That is the
+    whole reason for a dedicated stream rather than an extra draw on an
+    existing one -- an extra draw would reshuffle every layout on every seed.
+    """
+    with_clutter = generate_world(recipe, seed)
+    without = generate_world(recipe, seed, config={"n_clutter": 0})
+    base = [e for e in with_clutter.entities if e.category not in CLUTTER_CATEGORIES]
+
+    assert [e.id for e in base] == [e.id for e in without.entities]
+    for a, b in zip(base, without.entities, strict=True):
+        assert a.pose == b.pose and a.footprint == b.footprint and a.color_rgb == b.color_rgb
+    assert with_clutter.spawn == without.spawn
+    assert [g.entity_id for g in with_clutter.goals] == [g.entity_id for g in without.goals]
+
+
+@pytest.mark.parametrize("recipe", ("supermarket", "mall", "plaza"))
+def test_clutter_is_placed_collidable_and_never_a_goal(recipe):
+    """Clutter exists so the camera and the LiDAR agree about it; it is not a
+    destination, so it must stay out of the instruction vocabulary."""
+    world = generate_world(recipe, 0)
+    clutter = [e for e in world.entities if e.category in CLUTTER_CATEGORIES]
+    assert clutter, f"{recipe} placed no clutter"
+    goal_ids = {g.entity_id for g in world.goals}
+    for entity in clutter:
+        assert entity.flags.collidable and entity.flags.lidar_visible
+        assert entity.flags.camera_visible
+        assert not entity.is_landmark and entity.id not in goal_ids

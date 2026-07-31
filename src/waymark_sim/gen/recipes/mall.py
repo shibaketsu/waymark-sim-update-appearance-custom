@@ -22,10 +22,19 @@ from shapely.geometry import box as shapely_box
 from waymark_sim.core.rng import named_rng
 from waymark_sim.core.types import Entity, EntityFlags, Region, World
 from waymark_sim.gen.catalog import default_catalog
-from waymark_sim.gen.common import box_entity, goal_in_front, navigable_from_entities
+from waymark_sim.gen.common import (
+    box_entity,
+    goal_in_front,
+    navigable_from_entities,
+    place_clutter,
+    random_free_pose,
+)
 from waymark_sim.gen.recipes import register
+from waymark_sim.gen.recipes.genres import KIOSK_GENRES
+from waymark_sim.gen.recipes.palettes import STORE_PALETTE
 
 DEFAULTS = {
+    "n_clutter": 8,
     "width": 60.0,
     "depth": 40.0,
     "wall_thickness": 0.3,
@@ -37,24 +46,32 @@ DEFAULTS = {
     "lang": "en",
 }
 
-# (key, en, ja, accent RGB)
+CLUTTER_SPECS = [
+    ("trash_bin", 0.5, 0.5, 0.9),
+    ("wet_floor_sign", 0.42, 0.42, 0.65),
+]
+CLUTTER_HOSTS = ("store", "pillar")
+
+# (key, en, ja) -- same shape as genres.KIOSK_GENRES / BUILDING_GENRES. Colour
+# lives in palettes.STORE_PALETTE, which splits the brand hue (fascia, drawn by
+# render.facade) from the cladding that lands on the entity.
 GENRES = [
-    ("cafe", "cafe", "カフェ", (0.72, 0.55, 0.40)),
-    ("bookstore", "bookstore", "書店", (0.55, 0.62, 0.72)),
-    ("pharmacy", "pharmacy", "薬局", (0.60, 0.78, 0.66)),
-    ("clothing", "clothing store", "衣料品店", (0.80, 0.65, 0.72)),
-    ("toys", "toy store", "おもちゃ屋", (0.85, 0.72, 0.45)),
-    ("electronics", "electronics store", "家電店", (0.58, 0.66, 0.80)),
-    ("bakery", "bakery", "ベーカリー", (0.86, 0.76, 0.55)),
-    ("flowers", "flower shop", "花屋", (0.70, 0.80, 0.58)),
-    ("shoes", "shoe store", "靴屋", (0.70, 0.58, 0.48)),
-    ("sports", "sports store", "スポーツ用品店", (0.52, 0.72, 0.78)),
-    ("jewelry", "jewelry store", "宝石店", (0.80, 0.74, 0.58)),
-    ("mobile", "mobile shop", "携帯ショップ", (0.64, 0.64, 0.74)),
-    ("pets", "pet shop", "ペットショップ", (0.76, 0.68, 0.52)),
-    ("games", "game center", "ゲームセンター", (0.62, 0.56, 0.76)),
-    ("restaurant", "restaurant", "レストラン", (0.78, 0.58, 0.50)),
-    ("food", "food court", "フードコート", (0.82, 0.68, 0.48)),
+    ("cafe", "cafe", "カフェ"),
+    ("bookstore", "bookstore", "書店"),
+    ("pharmacy", "pharmacy", "薬局"),
+    ("clothing", "clothing store", "衣料品店"),
+    ("toys", "toy store", "おもちゃ屋"),
+    ("electronics", "electronics store", "家電店"),
+    ("bakery", "bakery", "ベーカリー"),
+    ("flowers", "flower shop", "花屋"),
+    ("shoes", "shoe store", "靴屋"),
+    ("sports", "sports store", "スポーツ用品店"),
+    ("jewelry", "jewelry store", "宝石店"),
+    ("mobile", "mobile shop", "携帯ショップ"),
+    ("pets", "pet shop", "ペットショップ"),
+    ("games", "game center", "ゲームセンター"),
+    ("restaurant", "restaurant", "レストラン"),
+    ("food", "food court", "フードコート"),
 ]
 
 _INVISIBLE = EntityFlags(
@@ -63,7 +80,8 @@ _INVISIBLE = EntityFlags(
 
 
 def _store(entity_id, genre, cx, cy, yaw, width_along_wall, depth, spec):
-    key, en, ja, accent = genre
+    key, en, ja = genre
+    _, cladding = STORE_PALETTE[key]
     return box_entity(
         entity_id,
         "store",
@@ -71,7 +89,7 @@ def _store(entity_id, genre, cx, cy, yaw, width_along_wall, depth, spec):
         depth,
         width_along_wall,
         height=spec.height,
-        color_rgb=tuple(accent),
+        color_rgb=cladding,
         texture=spec.texture,
         names={"en": en, "ja": ja},
         semantics={"genre": key},
@@ -208,6 +226,10 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
     ]
     n_furn = int(cfg["n_furniture"])
     placed: list[tuple[float, float, float]] = []  # (x, y, min_sep)
+    # Kiosk genres come from a dedicated named stream (cycles past 6 kiosks;
+    # duplicates fall back to colored/region/next_to instruction refs).
+    kiosk_order = named_rng(seed, "kiosk_sem", attempt).permutation(len(KIOSK_GENRES))
+    kiosk_count = 0
     for i in range(n_furn):
         fkind, fw, fd = furniture_defs[int(rng_layout.integers(len(furniture_defs)))]
         spec = cat.spec(fkind)
@@ -225,13 +247,18 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
             continue
         placed.append((fx, fy, max(fw, fd)))
         yaw = float(rng_layout.choice([0.0, np.pi / 2, np.pi, -np.pi / 2]))
-        kwargs: dict = {"texture": spec.texture}
+        kwargs: dict = {"texture": spec.texture, "names": dict(spec.names)}
         if spec.color_choices:
             color = spec.color_choices[int(rng_sem.integers(len(spec.color_choices)))]
             kwargs["color_rgb"] = color.rgb
             kwargs["semantics"] = {"color": color.key}
         else:
             kwargs["color_rgb"] = spec.color_rgb
+        if fkind == "kiosk":
+            gkey, gen, gja = KIOSK_GENRES[int(kiosk_order[kiosk_count % len(KIOSK_GENRES)])]
+            kiosk_count += 1
+            kwargs["names"] = {"en": gen, "ja": gja}
+            kwargs["semantics"] = {**kwargs.get("semantics", {}), "genre": gkey}
         entities.append(
             box_entity(
                 f"{fkind}_{i}",
@@ -240,7 +267,6 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
                 fw,
                 fd,
                 height=spec.height,
-                names=dict(spec.names),
                 is_landmark=spec.landmark,
                 **kwargs,
             )
@@ -277,13 +303,27 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
 
     # -- navigable / spawn / goals ------------------------------------------------------------
     interior = shapely_box(t, t, w - t, d - t)
-    navigable = navigable_from_entities(interior, entities)
     robot_radius = float(cfg["robot_radius"])
-    spawn = (
-        w / 2 + float(rng_spawn.uniform(-1.0, 1.0)),
-        2.0 + float(rng_spawn.uniform(-0.3, 0.3)),
-        np.pi / 2,
+    spawn = random_free_pose(interior, entities, rng_spawn, robot_radius)
+    # Floor clutter last, on its own RNG substream so every draw above
+    # stays byte-identical and existing layouts do not move. Keep clear of the
+    # spawn point too, or clutter could be placed on top of it.
+    entities.extend(
+        place_clutter(
+            entities,
+            interior,
+            named_rng(seed, "clutter", attempt),
+            robot_radius,
+            CLUTTER_SPECS,
+            int(cfg["n_clutter"]),
+            CLUTTER_HOSTS,
+            avoid=[
+                spawn[:2],
+                *[goal_in_front(e, robot_radius).pose[:2] for e in entities if e.is_landmark],
+            ],
+        )
     )
+    navigable = navigable_from_entities(interior, entities)
     goals = [goal_in_front(e, robot_radius) for e in entities if e.is_landmark]
 
     return World(

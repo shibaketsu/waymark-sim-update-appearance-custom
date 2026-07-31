@@ -22,10 +22,13 @@ from waymark_sim.gen.catalog import ASSETS_DIR, default_catalog
 MESHES_DIR = ASSETS_DIR / "meshes"
 MANIFEST_PATH = MESHES_DIR / "manifest.yaml"
 
-# stretch: non-uniform fit to footprint x height. uniform: isotropic, fits
-# inside the box (organic shapes). height: isotropic, anchored to entity
-# height — lamps/trees/statues whose visual may overhang the footprint.
-SCALE_MODES = ("stretch", "uniform", "height")
+# stretch: non-uniform fit to footprint x height. uniform: isotropic fit to the
+# footprint's *xy*, deliberately free to stand taller than entity.height (that
+# is the catalog's semantic prism height, not a ceiling — a bench's 0.45 m is
+# its seat). height: isotropic, anchored to entity height — lamps/trees/statues
+# whose visual may overhang the footprint. repeat: the uniform xy fit, then
+# tiled undistorted along the long axis (a footprint that is a row of units).
+SCALE_MODES = ("stretch", "uniform", "height", "repeat")
 Z_MODES = ("floor", "center")
 UP_AXES = ("+y", "+z")
 
@@ -44,11 +47,15 @@ class AssetSpec:
     # Multi-file glTF (e.g. Poly Haven): (relative path, url) pairs downloaded
     # next to the main file before loading. source_url is the main .gltf.
     source_files: tuple[tuple[str, str], ...] = ()
-    sha256: str | None = None  # hash of the normalized GLB written by fetch_assets
+    source_sha256: str | None = None  # hash of the downloaded source bytes (platform-independent)
     up_axis: str = "+y"  # GLB convention; loader rotates to sim +z up
     yaw_offset: float = 0.0  # rad, applied after up-fix so the front faces local +x
     scale_mode: str = "stretch"
     z_mode: str = "floor"  # base at z=0 | centered on height/2
+    # The source GLB stages several copies of the object side by side (Poly
+    # Haven ships showcase scenes); keep only the largest one. Opt-in because
+    # the loader's clustering is a heuristic — see render.assets.
+    single_instance: bool = False
     # Multiply entity.color_rgb into the material (baseColorFactor) so
     # color_choices categories ("red vending machine") stay consistent with
     # the instruction text.
@@ -74,13 +81,17 @@ def _parse_entry(category: str, raw: dict) -> AssetSpec:
         attribution=source.get("attribution", ""),
         source_member=source.get("member"),
         source_files=tuple(sorted((source.get("files") or {}).items())),
-        sha256=raw.get("sha256"),
+        source_sha256=raw.get("source_sha256"),
         up_axis=raw.get("up_axis", "+y"),
         yaw_offset=float(raw.get("yaw_offset", 0.0)),
         scale_mode=raw.get("scale_mode", "stretch"),
         z_mode=raw.get("z_mode", "floor"),
         tint=bool(raw.get("tint", False)),
+        single_instance=bool(raw.get("single_instance", False)),
     )
+    # bool("no") is True, so a YAML typo would silently enable the crop.
+    if not isinstance(raw.get("single_instance", False), bool):
+        raise ValueError(f"{spec.ref}: single_instance must be true/false")
     if spec.scale_mode not in SCALE_MODES:
         raise ValueError(f"{spec.ref}: bad scale_mode {spec.scale_mode!r}")
     if spec.z_mode not in Z_MODES:

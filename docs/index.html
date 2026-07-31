@@ -288,7 +288,17 @@
         edit the generated <code>World</code> in Python, or serialize to YAML and hand-edit.</li>
       <li><b>Three recipes.</b> supermarket (~30×20&nbsp;m indoor), mall (~60×40&nbsp;m indoor),
         plaza (~80×60&nbsp;m outdoor). The navigable region is explicit in the world; generation
-        runs a connectivity check and retries on failure.</li>
+        runs a connectivity check and retries on failure. <code>World.spawn</code> is a
+        uniform-random pose in the eroded navigable free space, drawn from
+        <code>named_rng(seed, "spawn", attempt)</code> before clutter is placed (clutter's own
+        stream then avoids it, the same way it already avoids goal poses), so each seed still
+        yields exactly one deterministic <code>(start, goal)</code> pair — an eval loop that
+        already iterates <code>--seeds N</code> (e.g. <code>pixi run oracle-eval</code>) gets
+        randomized start/goal pairs across worlds with no script changes. A goal candidate is
+        only admitted into the episode pool if its actual A* path length from spawn — not
+        straight-line distance, since a wall can force a detour — is at least
+        <code>MIN_START_GOAL_PATH_LENGTH</code> (<code>gen/validate.py</code>), so a seed never
+        yields a trivially short episode.</li>
       <li><b>Headless, server-side rendering.</b> pyrender + EGL behind a
         <code>render(camera_pose, camera_model) -&gt; rgb</code> abstraction; the core is
         renderer-agnostic. Visuals get real investment (textures, sky/sun) to shrink the sim-to-real
@@ -348,10 +358,291 @@
           <div class="box"><b>2D LiDAR</b><small>ray vs segments</small></div>
           <div class="box"><b>occupancy grid</b><small>A* · Nav2 map</small></div>
           <div class="box"><b>floor map</b><small>RGB · semantic · nav graph</small></div>
-          <div class="box"><b>3D render</b><small>extruded meshes</small></div>
+          <div class="box"><b>3D render</b><small>extrusion + render-time architecture</small></div>
         </div>
       </div>
     </div>
+
+    <h3>Signage — entity identity in the camera</h3>
+    <p>Identity-bearing entities are readable in the rendered views, not just colored: every mall
+       store (16 genres), plaza building (16 business types from
+       <code>gen/recipes/genres.py</code>, assigned per seed and landmark-linked into
+       instructions), kiosk (6 types), supermarket shelf (8 departments) and fridge carries
+       <b>camera-only sign boards</b> — textured quads mounted just outside the footprint
+       (<code>render/signs.py</code>). Each entity gets a waist-height board (z&nbsp;≈&nbsp;0.35–0.95&nbsp;m,
+       legible from the <code>goal_rgb</code> camera ~0.7&nbsp;m away) plus a high fascia or hanging
+       board for corridor/plaza distances. Sign text resolves at render time from
+       <code>(category, names, semantics)</code>; text is drawn with DejaVuSans
+       (<code>render/text.py</code>, <b>English-only</b> — the bundled font has no CJK, so ja names
+       appear only in instructions and floor-map labels). Signs exist only for the
+       <i>visual</i> geometry purpose: collision, LiDAR, occupancy and nav never see them, and the
+       serialized world is byte-unchanged. The viser viewer ships sign quads through its
+       material-preserving GLB path, so the same text is readable in the browser. Goal validation
+       additionally requires clearance beyond the robot radius
+       (<code>GOAL_CLEARANCE_MARGIN</code> in <code>gen/validate.py</code>), dropping goals squeezed
+       into slots a pursuit controller cannot reliably track into.</p>
+
+    <h3 id="photorealism">Photorealism — lighting, shadows and render-time architecture</h3>
+    <p>The renderer's job is to shrink the sim-to-real gap for image policies, so the scene is lit
+       and built rather than merely drawn. Three things carry that, and all three are
+       <b>render-time only</b>: no preset, light or architectural detail can reach an
+       <code>Entity</code>, so the serialized world, the occupancy grid, the nav graph and the
+       floor map are byte-identical at every quality level (a tested invariant —
+       <code>tests/test_determinism.py</code>, <code>tests/test_architecture.py</code>).</p>
+    <ul>
+      <li><b>A per-recipe lighting rig</b> (<code>render/lighting.py</code>, GL-free). A key sun
+        plus a three-light <i>sky dome approximation</i> — one overhead fill and two low lateral
+        fills — replaces the old flat <code>ambient = 0.42</code>. pyrender's ambient term is a
+        single constant, so a surface facing away from every light drops to ambient alone; the
+        lateral fills are what keep the shaded side of a plaza building from rendering black.
+        Indoors, up to four ceiling <code>PointLight</code> fixtures sit under matching emissive
+        panels. The same rig drives the viser viewer, so the browser and the offscreen render
+        agree.</li>
+      <li><b>Directional shadow maps</b> (<code>RenderFlags.SHADOWS_DIRECTIONAL</code>). Contact
+        shadows are the single largest realism gain; without them every object floats.</li>
+      <li><b>Render-time architecture</b> (<code>render/architecture.py</code>): an indoor ceiling
+        tiled at 4&nbsp;m with lit fixture panels and skirting boards and cornices on every wall.
+        Keys are namespaced under <code>_arch/</code>, which entity ids can never collide with.</li>
+      <li><b>Facade geometry</b> (<code>render/facade.py</code>) for the 17 mall storefronts and 15
+        plaza buildings — the surfaces that dominate the frame. A prism with a window grid
+        <i>painted</i> on it is the single strongest "drawn, not built" cue in the whole renderer,
+        because what makes architecture legible is the depth the sun and the sky fills bite on.
+        So each is given a plinth, a glazed shopfront behind a projecting mullion grid, an
+        off-centre doorway, per-storey windows with sills and lintels, spandrel bands and a
+        parapet with coping all the way round. See the <a href="#facade-notes">notes</a> for the
+        two constraints that shape it.</li>
+      <li><b>Parametric retail fixtures</b> (<code>render/fixtures.py</code>) for
+        <code>shelf</code>, <code>fridge_case</code>, <code>checkout</code>,
+        <code>service_counter</code>, <code>cart_area</code>, <code>vending_machine</code> and
+        <code>atm</code> — built, not downloaded, because Poly Haven's whole model index contains
+        no supermarket gondola, fridge case or vending machine, and the nearest matches
+        (industrial racking) are both wrong and <i>empty</i>. A builder reads the footprint and
+        lays out uprights, a back panel, shelf boards with front lips, a kick plate, glass doors
+        and a lit interior. Unlike a facade these <i>replace</i> the prism, so the volume is
+        genuinely hollow and an interior behind glass is visible.</li>
+      <li><b>The robot itself</b> (<code>render/robot.py</code>) — an indoor delivery / guidance
+        service machine, built for the same reason the fixtures are: there is no CC0 photoscan of
+        one. Fourteen parts merged by finish into <b>five primitives</b>: a recessed plinth under a
+        rubber bumper, a low 2D-scanner slot between steel bezels, a wraparound dark-glass sensor
+        band, a curved screen and brow let into the shell, a rear vent panel, a lit status seam at
+        the waist and a domed crown, ~1&nbsp;m tall on a Ø0.60&nbsp;m base. Two numbers are
+        load-bearing rather than styling, and both are tested. The <b>bumper ring sits at exactly
+        <code>World.robot_radius</code></b>, so the rendered silhouette <i>is</i> the circle the
+        collision checker and the planner treat as solid — anything wider would be an obstacle the
+        camera shows and the LiDAR does not. And the <b>sensor band brackets
+        <code>RenderConfig.camera_height</code></b>: the ego camera sits inside the shell, behind
+        that band, which is why <code>front_rgb</code> / <code>goal_rgb</code> hide the robot while
+        <code>third_rgb</code> / <code>topdown_rgb</code> show it. It is the one item on this list
+        <b>not</b> gated on the quality preset — <code>third_rgb</code> is a training observation at
+        <code>fast</code> too. The screen and brow are ring sectors rather than slabs: at
+        Ø0.60&nbsp;m a tablet standing proud of the shell would swing its corners past the collision
+        radius. The status seam is cyan, not blue, because the ACES curve swings a saturated blue
+        toward magenta.
+        <br>The <b>shell colour is chosen per world from the floor's own measured luminance</b>
+        (<code>robot.shell_rgb</code>), not from the recipe name — a recipe rule would become a lie
+        the first time a floor variant was added, and the floor is a seeded choice among photo
+        variants. A pale machine on a pale supermarket tile has no silhouette in
+        <code>third_rgb</code> at all, so this is the observation being readable rather than a
+        matter of taste: measured floors run 0.86–0.97 (supermarket), 0.54–0.68 (mall) and
+        0.54–0.61 (plaza), against which the pale shell at 0.92 separates by as little as
+        <b>0.05</b>. Two shells are offered — the pale one and a deep teal — and the one that
+        contrasts <i>more</i> wins, which lifts the worst case across every recipe and seed to
+        <b>0.38</b>. Picking the better of two beats thresholding precisely because it needs no
+        tuned constant and so holds for floors nobody has measured yet: a threshold placed in
+        today's gap left the 0.68 mall floor at 0.24. Both renderers read the colour off the same
+        <code>ground_mesh</code> they are about to draw, so the browser and the offscreen render can
+        never disagree, and the choice is identical at <code>fast</code> and <code>high</code>.</li>
+      <li><b>Set dressing</b> (<code>render/dressing.py</code>, keys under <code>_dress/</code>):
+        boxed goods along every shelf deck, stock behind the fridge doors, baskets on the counter,
+        blooms on a flower bed. An empty supermarket is the wrong image to train on. Every rule
+        places items <i>inside the host's own footprint</i>, which the host already occupies —
+        that containment is the entire reason none of it needs to be an <code>Entity</code>, and
+        it is asserted per-vertex in <code>tests/test_dressing.py</code>.</li>
+      <li><b>Floor clutter as real entities</b>: bins, fire hydrants and wet-floor signs
+        (<code>gen/common.py::place_clutter</code>). These stand in open floor where the robot can
+        hit them, so — unlike dressing — they must be entities: something the camera shows and the
+        LiDAR does not is a sim-to-real defect, not a purity concern. They draw from a dedicated
+        <code>named_rng(seed, "clutter", attempt)</code> substream, which is what makes them purely
+        additive: no existing entity, spawn or goal moves on any seed (a tested invariant).</li>
+      <li><b>Photoscanned meshes fitted to the footprint</b> (<code>render/assets.py</code>): a CC0
+        GLB replaces the extruded prism for plants, planters, trees, statues, benches, lamps and the
+        floor clutter, scaled to agree with the 2D polygon the planner treats as solid — because
+        something the camera shows at a different size from what the LiDAR reports is a sim-to-real
+        defect. Two things make that agreement non-trivial and both are measured rather than
+        assumed: <code>entity.height</code> is a <i>semantic</i> height (a bench's 0.45&nbsp;m is its
+        seat) and must not shrink the mesh in xy, and a Poly Haven download is often a showcase
+        <i>scene</i> of several copies rather than one object. See
+        <a href="#asset-fit">how a mesh meets its footprint</a> and the
+        <a href="#photorealism">notes</a> below.</li>
+      <li><b>Photo PBR materials</b> (<code>render/materials.py</code>, <code>assets/textures/</code>):
+        CC0 map sets from <a href="https://ambientcg.com">ambientCG</a> — base colour, normal and
+        ambient occlusion — across 13 slots covering floors, walls, pillars, paths, storefront and
+        building cladding, kiosks, info boards, promo bins, fountains and the ceiling, with a
+        per-category <code>SurfaceFinish</code> so a stainless checkout, a fridge door and a
+        plaster wall stop shading identically. Photos <i>replace</i> the flat colour except where
+        identity depends on it: the four categories the instruction generator names by colour,
+        plus <code>store</code>/<code>building</code>, whose genre palette is tinted in after the
+        photo's own hue is neutralised.</li>
+      <li><b>Realistic colour</b> (<code>gen/recipes/palettes.py</code>). The old storefronts were
+        a spread of pastels — every shop a different high-value, medium-saturation hue — which is
+        the strongest toy cue a mall render has. Real retail is not built that way, so cladding is
+        now a low-chroma building material and the brand hue moved to the fascia, where a sign band
+        carries it and <code>render/signs.py</code> reads it back for the sign plate.</li>
+      <li><b>Composited sky</b> (<code>render/sky.py</code>): gradient, sun, seeded clouds, a
+        distant skyline silhouette and depth-based aerial perspective — all in numpy, none of it
+        modelled. A dome or a ring of distant buildings would be rendered into the shadow map,
+        enlarging every directional light's fitted frustum and casting its own shadows across the
+        plaza.</li>
+      <li><b>ACES tone mapping</b> (<code>render/shaders/</code>). Stock pyrender gamma-encodes and
+        clamps, so a sunlit wall or a specular streak clips flat to 255. Measured on a lit white
+        box: 18.8% of the frame clipped before, 0.01% after.</li>
+      <li><b>A composited outdoor sky</b> (<code>render/sky.py</code>): a zenith-to-horizon
+        gradient, a below-horizon haze band (the ground quad is finite) and a soft sun disc at the
+        rig's own sun direction, blended in numpy over an RGBA render. <b>Not</b> a dome mesh —
+        pyrender renders every visible mesh into the shadow map, so a dome enclosing the world would
+        put the whole world in shadow, and <code>is_visible = False</code> would drop it from the
+        colour pass too. MSAA gives fractional alpha on silhouettes and the scene is cleared to
+        <i>transparent black</i>, so the buffer comes back premultiplied and a straight
+        <code>over</code> is exact at edges instead of leaving a halo of the old flat blue — with a
+        fallback to <code>depth == 0</code> on the platforms where pyrender drops
+        <code>RenderFlags.RGBA</code> (every <code>osmesa</code> one, which is also where it renders
+        without multisampling, so nothing is lost).
+        Composited before the fisheye remap, so the sky bends with the lens. The sky is
+        low-frequency, so it is computed at <i>output</i> resolution in float32 and upsampled to
+        the supersampled buffer — measured, that took a high plaza frame from 288&nbsp;ms to
+        151&nbsp;ms with no visible change.</li>
+    </ul>
+
+    <h4 id="facade-notes">Two constraints shape the facade</h4>
+    <ul>
+      <li><b>Glazing stands proud of the face, never recessed into it.</b> An entity is a solid
+        extruded prism with no opening cut in it, so a pane set back from the face is simply inside
+        the volume and invisible — measured: the first version recessed the glass 0.25&nbsp;m and
+        rendered nothing but its own mullions. Depth comes instead from the frame standing
+        <i>further forward</i> than the glass, which is what a real curtain wall does anyway, and
+        the gap is what lets a mullion cast a line across the pane. The lit interior is the pane's
+        own <code>emissiveTexture</code> for the same reason: anything behind opaque glass is
+        never seen.</li>
+      <li><b>The facade is laid out around the sign boards.</b> <code>signs.py</code> mounts boards
+        on the same face and a storefront is only 4&nbsp;m tall, so rather than fight for the space
+        the facade reads <code>sign_reservations()</code> — which returns each board's height range
+        <i>and</i> its half-width — and works around it: the high board <i>is</i> the fascia, the
+        hood sits immediately above it, and the doorway is pushed sideways past the waist board.
+        Without the half-width, a narrow shopfront put its door straight through its own sign.</li>
+    </ul>
+    <p>Draw calls are the third constraint and the one that decides whether any of this is
+       affordable: emitted one mesh per box a building is ~90 primitives and a plaza has 15 of
+       them. Everything is merged by material — <code>render/prims.py::merge</code> /
+       <code>merge_shaded</code> / <code>textured_quads</code> — down to <b>2 primitives per
+       facade</b> and <b>≤ 6 per fixture</b>, both pinned by tests.</p>
+
+    <div class="note warn"><b>pyrender constraints that shape the rig</b>, all measured against
+      0.1.45 and documented in the modules that depend on them:
+      <ul>
+        <li><code>MAX_N_LIGHTS = 4</code>. Over the cap, lights are chosen <b>per mesh node</b>,
+          not per fragment, so a fifth ceiling fixture would pop entity-by-entity and the single
+          ground quad would resolve one lighting solution for the whole floor. Hence four
+          fixtures, and hence the ceiling is tiled rather than one quad.</li>
+        <li><code>PointLight._get_shadow_camera</code> raises, so <code>SHADOWS_POINT</code> is
+          never passed and an upward bounce light is impossible — the floor bounce is folded into
+          the ambient tint instead.</li>
+        <li>The shadow map size must be patched at <b>both</b> import sites
+          (<code>_gl.SHADOW_MAP_PX</code>); setting only one silently disables shadows. The stock
+          2048&nbsp;px leaves acne tens of metres from the caster at plaza scale.</li>
+        <li>The stock shadow <i>frustum</i> is the only one that works. <code>shadow_calc</code>
+          guards <code>light_coords.z &gt; 1</code> and nothing else, so a fragment outside the
+          frustum's xy footprint samples a wrapped texel and reads as shadowed — tightening
+          <code>xmag</code> deletes the real shadow and paints a blotch in the corner.</li>
+        <li><b>Normal maps do nothing in pyrender.</b> Its sampling block ends in a literal
+          <code>return n; // TODO NORMAL MAPPING</code> and wants a TANGENT vertex buffer trimesh
+          never produces; measured, adding or removing the map moves the plaza ground by 0.1/255.
+          We author them anyway because viser ships the material through a GLB into three.js, which
+          does real normal mapping. The <i>occlusion</i> map is the one that changes the offscreen
+          render.</li>
+        <li>No <code>metallicRoughnessTexture</code>, ever: pyrender reads <code>mr.r</code> as
+          roughness and <code>mr.g</code> as metallic; the glTF spec and three.js read green and
+          blue. No single packing satisfies both, so roughness and metallic stay scalar. This
+          binds <b>downloaded GLBs too</b>, which is where it was being violated: Poly Haven ships
+          the standard ORM packing, so every photoscan was rendering with its occlusion map as
+          roughness and its roughness map as metallic — measured, plaza tree bark with a green mean
+          of 198/255 came out 78% metallic. <code>render/assets.py</code> now strips the packed map
+          and substitutes the category scalars.</li>
+        <li>Only <code>emissiveFactor = 1.0</code> survives <i>on its own</i>: the shader adds
+          <code>emissive * emissive_factor</code> where <code>emissive</code> already <i>is</i> the
+          factor, so any fractional value comes out squared. Bind an
+          <code>emissiveTexture</code> and the same double-apply lands on
+          <code>texel × factor²</code>, so <code>[1, 1, 1]</code> reproduces the authored image
+          exactly — which is what makes shop-window and fridge interiors possible at all.</li>
+        <li>Poly Haven serves the geometry <code>.bin</code> from its <b>highest</b>-resolution
+          folder whatever texture resolution you request, and offers no low-poly variant.
+          <code>scripts/fetch_assets.py::_decimate</code> caps every asset at
+          <code>MAX_ASSET_TRIS</code> on download; before it, <code>pine_tree_01</code> shipped
+          17.2&nbsp;million triangles in a 779&nbsp;MB GLB and the mesh directory was 1.1&nbsp;GB
+          (now 48&nbsp;MB). The pin is over the <i>source</i> bytes, so changing the budget never
+          invalidates a hash.</li>
+        <li><b>A Poly Haven "model" is often a scene, not an object.</b> Five of the 24 variants
+          stage two to six copies of the thing they are named after, and the AABB of the whole
+          scene is not the object's: <code>metal_trash_can</code> is two cans (1.78&nbsp;m),
+          <code>fire_hydrant</code> two hydrants (0.87&nbsp;m), <code>pachira_aquatica_01</code>
+          four plants (6.87&nbsp;m), <code>calathea_orbifolia_01</code> five (2.49&nbsp;m) and
+          <code>modular_street_seating</code> several seating modules (4.34&nbsp;m). Fitted whole,
+          a 0.5&nbsp;×&nbsp;0.5&nbsp;m plant footprint rendered an <b>0.085&nbsp;m</b> smear of five
+          calatheas. <code>single_instance: true</code> crops the load to the largest
+          xy-overlap-connected cluster, which also halves the triangle count. It is opt-in because
+          the clustering is a heuristic: it cannot split <code>pine_tree_01</code>, whose two
+          canopies overlap in xy, and applied blindly it could separate a lamp head from its pole.
+          <code>Trimesh.split()</code> is unusable for it — every component copy drags a full
+          <code>TextureVisuals</code> and its image, and the process is OOM-killed — so the crop
+          masks faces in place, which keeps UVs and materials intact.
+          <br><b>A copy is not always one cluster.</b> <code>modular_street_seating</code> is two
+          seating decks sharing a set of pillars, and a deck never touches a pillar's xy box, so
+          the crop kept the deck alone and the base-at-<code>z=0</code> shift laid a bench-shaped
+          plate flat on the floor. The largest cluster therefore absorbs the ground-reaching
+          clusters holding it up, dilating by <i>its own float height</i> rather than by a tuned
+          constant — that is exactly the reach a support must have, and it separates by a wide
+          margin (the pillar under the deck is 0.048&nbsp;m away; the next ground-reaching cluster
+          is 2.368&nbsp;m). If the result would still float, the crop is refused and the whole
+          scene is kept, because a silent flattening is worse than no crop.</li>
+        <li>The shader fork must be a whole directory — the shadow pass loads
+          <code>mesh_depth.*</code> from the same <code>shader_dir</code>. Everything except
+          <code>mesh.frag</code> is byte-identical to upstream and a test says so, which turns a
+          pyrender upgrade into a failing test rather than a silently stale fork. pyrender is
+          pinned to <code>==0.1.45</code> for the same reason.</li>
+      </ul>
+    </div>
+
+    <h4>Quality presets</h4>
+    <p>The two presets differ in <i>cost</i>, not in intent: both use the same rig and materials,
+       so a policy trained on <code>fast</code> observations sees the world it would see at
+       <code>high</code>. Select with <code>RenderConfig(quality=…)</code>, <code>make_env(quality=…)</code>
+       or <code>--quality</code> on <code>run_sim.py</code> / <code>render_preview.py</code>.</p>
+    <div class="tw"><table>
+      <thead><tr><th></th><th><code>fast</code></th><th><code>high</code> (default)</th></tr></thead>
+      <tbody>
+        <tr><td>supersampling</td><td>1×</td><td>3× rendered, box-filtered down</td></tr>
+        <tr><td>shadows</td><td>off</td><td>directional, 4096&nbsp;px</td></tr>
+        <tr><td>ceiling fixtures</td><td>0</td><td>4</td></tr>
+        <tr><td>procedural texture resolution</td><td>256 / 512&nbsp;px</td><td>1024 / 2048&nbsp;px</td></tr>
+        <tr><td><code>photo_texture_px</code></td><td>512&nbsp;px, normal/AO dropped</td><td>source resolution (2K floors)</td></tr>
+        <tr><td><code>fixtures</code></td><td>off (plain prism)</td><td>parametric retail fixtures</td></tr>
+        <tr><td><code>dressing</code></td><td>off</td><td>stock, produce, blooms</td></tr>
+        <tr><td><code>architecture</code></td><td>off</td><td>ceiling · trim · facades</td></tr>
+        <tr><td>tone mapping</td><td>gamma only</td><td>ACES</td></tr>
+        <tr><td>outdoor sky</td><td>flat colour</td><td>gradient + sun + clouds + skyline + fog</td></tr>
+        <tr><td><code>front_rgb</code> at 320×240</td><td>25–45&nbsp;ms</td><td>150–230&nbsp;ms</td></tr>
+      </tbody>
+    </table></div>
+    <p>Floor clutter is the one thing on this page that is <i>not</i> render-time only: bins,
+       hydrants and wet-floor signs are real entities, so they are present at every quality level
+       and in the occupancy grid. That is exactly the point of them.</p>
+
+    <h4>Texture scale</h4>
+    <p>Procedural textures carry a physical <b>metres per tile</b>
+       (<code>textures.TEXTURE_TILE_M</code>) derived from each generator's internal grid, so brick
+       courses and facade windows come out at their real size. <code>None</code> means "one tile
+       spans the object", which is correct only for patterns that are a <i>layout</i> of the object
+       (shelf boards, a vending machine's front, a wall's skirting) rather than a repeating
+       material.</p>
 
     <h3>Module map</h3>
     <div class="tw"><table>
@@ -360,7 +651,7 @@
         <tr><td><code>core/</code></td><td>world model &amp; physics primitives (numpy 1.x/2.x-safe)</td>
           <td><code>types</code> (<code>Entity</code>, <code>PolygonSpec</code>, <code>GoalSpec</code>, <code>Instruction</code>, <code>GraphSpec</code>, <code>World</code>), <code>WorldGeometryIndex</code> (shapely STRtree), <code>CollisionChecker</code> (rollback), <code>Lidar</code>, <code>kinematics</code> (<code>unicycle_step</code>, <code>wrap_angle</code>), <code>frames</code>, <code>rng</code>, <code>serialization</code></td></tr>
         <tr><td><code>gen/</code></td><td>procedural world generation (recipes, catalog, instructions)</td>
-          <td><code>generate_world</code>, <code>recipes/</code> (supermarket · mall · plaza), <code>AssetCatalog</code>, <code>InstructionGenerator</code> (en/ja, always unambiguous), <code>mesh_assets</code>, <code>validate_world</code></td></tr>
+          <td><code>generate_world</code>, <code>recipes/</code> (supermarket · mall · plaza), <code>recipes/genres.py</code> (building/kiosk vocabularies), <code>recipes/palettes.py</code> (cladding + fascia palettes), <code>common.place_clutter</code>, <code>AssetCatalog</code>, <code>InstructionGenerator</code> (en/ja, always unambiguous), <code>mesh_assets</code>, <code>texture_assets</code> (photo PBR manifest), <code>validate_world</code></td></tr>
         <tr><td><code>maps/</code></td><td>derived spatial representations</td>
           <td><code>OccupancyGrid</code> (<code>from_world</code>/<code>inflated</code>/<code>astar</code>/<code>save_ros</code>), <code>build_nav_graph</code>, <code>skeleton_graph</code>, <code>FloorMapRenderer</code></td></tr>
         <tr><td><code>env/</code></td><td>the Gymnasium environment</td>
@@ -370,7 +661,7 @@
         <tr><td><code>policy/</code></td><td>learned policies (lazy torch)</td>
           <td><code>OmniVLAPolicy</code>, <code>omnivla_adapters</code>, <code>_prismatic_loader</code></td></tr>
         <tr><td><code>render/</code></td><td>pyrender/EGL offscreen rendering</td>
-          <td><code>Renderer</code>, <code>RenderConfig</code>, <code>CameraModel</code>, <code>_gl</code> (EGL shim, <code>probe_gl</code>), <code>assets</code>, <code>textures</code>, <code>fisheye</code></td></tr>
+          <td><code>Renderer</code>, <code>RenderConfig</code> / <code>QualityPreset</code>, <code>CameraModel</code>, <code>_gl</code> (EGL shim, <code>probe_gl</code>, <code>SHADOW_MAP_PX</code>), <code>lighting</code> (<code>lighting_rig</code>, <code>LightSpec</code>), <code>prims</code> (<code>merge</code> / <code>merge_shaded</code> / <code>textured_quads</code> — the draw-call budget lives here), <code>architecture</code> (ceiling · trim; owns the <code>_arch/</code> namespace), <code>facade</code> (<code>facade_meshes</code>, storefront and building geometry), <code>fixtures</code> (<code>FIXTURE_BUILDERS</code>, <code>shelf_board_heights</code>), <code>dressing</code> (<code>dressing_meshes</code>, <code>_dress/</code>), <code>robot</code> (<code>robot_meshes</code>, <code>ROBOT_HEIGHT</code>, <code>SENSOR_BAND</code>; owns the <code>_robot</code> node), <code>materials</code> (<code>FINISH_BY_CATEGORY</code>, the only place a PBRMaterial is built), <code>shaders/</code> (forked pyrender + ACES), <code>sky</code> (<code>sky_image</code>, <code>composite</code>, <code>aerial_perspective</code>), <code>assets</code>, <code>textures</code> (<code>TEXTURE_TILE_M</code>), <code>signs</code> (<code>entity_signs</code>, <code>sign_reservations</code>), <code>text</code> (DejaVuSans labels), <code>fisheye</code></td></tr>
         <tr><td><code>viz/</code></td><td>browser viewer</td><td><code>VizServer</code></td></tr>
         <tr><td><code>ros/</code></td><td>ROS 2 bridge &amp; Nav2 oracles</td>
           <td><code>SimBridge</code>, <code>conversions</code>, <code>Nav2PlanOracle</code>, <code>Nav2ClosedLoopOracle</code></td></tr>
@@ -413,14 +704,65 @@ pixi run -e omnivla omnivla-smoke      <span class="cmt"># one forward pass — 
       </tbody>
     </table></div>
 
+    <h3>Photo textures (optional)</h3>
+    <p>CC0 PBR map sets from <a href="https://ambientcg.com">ambientCG</a> (~115&nbsp;MB, 27
+       variants across 13 slots) replace the procedural surfaces on floors, walls, pillars, paths,
+       storefront and building cladding, kiosks, info boards, promo bins, fountains and the
+       ceiling. Floors are 2K because they fill more of the frame than anything else and are seen
+       from 0.4&nbsp;m; everything else is 1K, and <code>fast</code> downsamples to 512&nbsp;px.</p>
+    <pre><code>pixi run fetch-textures   <span class="cmt"># -&gt; src/waymark_sim/assets/textures/ (git-ignored JPGs)</span>
+pixi run fetch-all        <span class="cmt"># meshes + textures in one go</span></code></pre>
+    <p>One zip per variant carries colour, normal, occlusion, roughness and displacement, so a full
+       map set costs a single download. Raw bytes are written verbatim, so the pinned
+       <code>sha256</code> in <code>assets/textures/manifest.yaml</code> is reproducible anywhere
+       (re-pin with <code>--update-hashes</code>). Without the download everything still works —
+       every surface falls back to its procedural generator, so a fresh clone and the test suite
+       never need the network.</p>
+
     <h3>Mesh assets (optional)</h3>
-    <p>CC0 textured meshes (Kenney / Poly Haven, ~40&nbsp;MB) replace the procedural prisms for
-       shelves, fridges, vending machines, plants, trees, statues, benches, etc.</p>
+    <p>CC0 photoscanned meshes (Poly Haven, ~48&nbsp;MB, 24 variants across 9 categories) replace
+       the procedural prisms for plants, planters, trees, statues, benches, street lamps and the
+       floor clutter. The Kenney low-poly kits they replaced are gone: the supermarket fixtures
+       those used to cover are built parametrically instead (see
+       <a href="#photorealism">Photorealism</a>), which is the honest answer to there being no CC0
+       photoscan of a supermarket gondola.</p>
+    <p>New entries are authored with <code>pixi run polyhaven-entry --slug &lt;slug&gt; --category
+       &lt;category&gt;</code>, which prints a ready-to-paste manifest block from the Poly Haven
+       API — the sibling <code>.bin</code> and texture URLs it emits are exactly the lines that get
+       mistyped by hand, and a wrong one fails silently into a procedural prism. Open the model
+       before pasting: if the download stages several copies of the object, pass
+       <code>--single-instance</code>.</p>
     <pre><code>pixi run fetch-assets   <span class="cmt"># -&gt; src/waymark_sim/assets/meshes/ (git-ignored GLBs)</span></code></pre>
-    <p>Without them everything still works — entities fall back to procedural textures. The catalog
-       lives in <code>src/waymark_sim/assets/meshes/manifest.yaml</code> (13 categories; only the
-       manifest is tracked, the GLBs are fetched). Collision, LiDAR and nav <b>always</b> use the
-       2D footprints; assets only change visuals.</p>
+    <p>Without them everything still works — entities fall back to parametric fixtures or
+       procedural textures. The catalog lives in
+       <code>src/waymark_sim/assets/meshes/manifest.yaml</code> (only the manifest is tracked, the
+       GLBs are fetched). Collision, LiDAR and nav <b>always</b> use the 2D footprints; assets only
+       change visuals.</p>
+
+    <h4 id="asset-fit">How a mesh meets its footprint</h4>
+    <p>The footprint is the truth — it is what the collision checker and the planner treat as
+       solid — so <code>scale_mode</code> decides how the mesh is made to agree with it, never the
+       other way round.</p>
+    <ul>
+      <li><code>stretch</code> — non-uniform, fills the footprint and the height exactly. Only for
+        what is genuinely a flat panel.</li>
+      <li><code>uniform</code> — isotropic fit to the footprint's <b>xy</b>, and deliberately free
+        to stand <b>taller than <code>entity.height</code></b>. That height is the catalog's
+        semantic prism height, not a ceiling: a bench's 0.45&nbsp;m is its <i>seat</i>, and
+        clamping the scale to it rendered the 1.6&nbsp;m mall bench at 0.59&nbsp;m — 37% of its own
+        collision rectangle. A square footprint can still only be touched on one axis, which is
+        geometry rather than a defect, so the test asserts contact on the binding axis and not a
+        fill fraction.</li>
+      <li><code>repeat</code> — the same xy fit, then tiled undistorted along the long axis (a
+        footprint that is a row of units rather than one object). Because the fit already caps a
+        unit at the long axis, <i>one unit never overflows</i> is an inequality rather than a hope;
+        before that, a 2.06&nbsp;m seating module slipped through the tile count into a
+        1.6&nbsp;m bench footprint.</li>
+      <li><code>height</code> — the only mode anchored to <code>entity.height</code>, and the only
+        one that may overhang the footprint. Lamps, trees and statues do; it is visual-only and
+        collision keeps the footprint. A tree's canopy clears the robot, but a statue's skirt does
+        not, so a clamp on geometry below robot height is the outstanding item here.</li>
+    </ul>
 
     <h3>Rendering &amp; system quirks</h3>
     <div class="tw"><table>
@@ -430,6 +772,8 @@ pixi run -e omnivla omnivla-smoke      <span class="cmt"># one forward pass — 
         <tr><td>PyOpenGL pin</td><td>pyrender hard-pins <code>PyOpenGL==3.1.0</code> (broken on Python 3.12); overridden to <code>3.1.6</code>.</td></tr>
         <tr><td>numpy 1 ↔ 2</td><td>the default (render) env uses numpy&lt;2 for pyrender; the ros/full envs use robostack's numpy 2. The core only uses APIs valid under both, and <code>render/_gl.py</code> restores <code>np.infty</code> for pyrender.</td></tr>
         <tr><td>ROS isolation</td><td>ROS tasks pin <code>ROS_DOMAIN_ID=42</code> to isolate DDS traffic. Match it only if you want external ROS nodes to reach the bridge.</td></tr>
+        <tr><td>macOS (osx-arm64)</td><td>the default env installs natively on Apple Silicon; the <code>ros</code> and <code>omnivla</code> features (and their environments) stay linux-64-only. Rendering goes through Mesa's software OSMesa (<code>mesalib&lt;25</code> — Mesa 25 dropped OSMesa), which conda-forge resolves to <b>softpipe</b>, the unoptimized reference rasterizer rather than llvmpipe — see <i>macOS native GL</i> below for what that costs and how to opt out. <code>render/_gl.py</code> neutralizes pyrender's hard-coded 2x Retina viewport scale, which would otherwise shrink and offset headless renders on darwin.</td></tr>
+        <tr><td>macOS native GL</td><td><code>pixi run gl -- &lt;script&gt; …</code> sets <code>WAYMARK_GL=pyglet</code>, which makes <code>render/_gl.py</code> <i>unset</i> <code>PYOPENGL_PLATFORM</code> — pyrender picks <code>PygletPlatform</code> on that variable's <b>absence</b>, and it takes a separate variable because the activation above exports the name itself. That reaches Apple's own GL (<code>4.1 Metal</code>): a 320×240 <code>front_rgb</code> on the supermarket drops 8238&nbsp;ms → 23&nbsp;ms and <code>--quality high</code> 69&nbsp;s → 173&nbsp;ms, all four camera keys matching OSMesa to within antialiasing noise. Opt-in only: pyglet needs a WindowServer connection, so SSH, <code>launchd</code>, CI <b>or merely a sleeping display</b> leaves CoreGraphics' active-display list empty and raises <code>IndexError</code> — <code>caffeinate -d</code> for unattended runs.</td></tr>
       </tbody>
     </table></div>
   </section>
@@ -454,10 +798,24 @@ obs, reward, terminated, truncated, info = env.step([0.5, 0.1])   <span class="c
     sim_config=SimConfig(), obs_config=ObsConfig(), lidar_config=None,
     render_config=None,            <span class="cmt"># RenderConfig() enables camera keys</span>
     floor_map_resolution=0.05, lang=None,
+    world_cache_size=16,            <span class="cmt"># per-instance cache of world_id -&gt; derived data</span>
 )</code></pre>
     <p>Pass <code>config=…</code> to override recipe defaults, <code>world=…</code> for a fixed
        custom world, or nothing for seed-driven generation. Requesting any camera key without a
        <code>render_config</code> raises immediately.</p>
+    <p><code>reset(seed=…)</code> revisiting a seed already seen in this process is cheap in two
+       layers. <code>gen.generate.generate_world</code> itself keeps an in-process LRU
+       (<code>(recipe, seed, config)</code> → <code>World</code>, always returning a fresh
+       <code>deepcopy</code> so the documented "generate, then edit the World in Python" workflow
+       can never corrupt the cache) — mesh-asset choice is re-resolved on every call regardless,
+       since it reads the live, independently-mutable asset manifest. On top of that,
+       <code>WaymarkEnv</code> keeps its own <code>world_id</code>-keyed cache of everything
+       <code>_init_world</code> derives from a <code>World</code> (collision index, occupancy
+       grid, nav graph, floor map) — all pure functions of the world, so resetting back to a seed
+       this instance already built skips rebuilding them. Neither cache does anything for a
+       workload that never revisits a seed; size <code>world_cache_size</code> to your seed pool
+       (<code>0</code> disables it) if memory is a concern — grids and floor-map images are not
+       free, a few MB per cached world.</p>
 
     <h4>Methods &amp; properties</h4>
     <div class="tw"><table>
@@ -467,6 +825,7 @@ obs, reward, terminated, truncated, info = env.step([0.5, 0.1])   <span class="c
         <tr><td><code>step(action)</code></td><td>Returns the gym 5-tuple. <code>terminated</code> = within <code>goal.radius</code>; <code>truncated</code> = <code>max_episode_steps</code>.</td></tr>
         <tr><td><code>apply_command(cmd)</code></td><td>Interactive commands (below) — how the viewer / ROS goals mutate the episode.</td></tr>
         <tr><td><code>get_nav_graph()</code></td><td>The <code>networkx</code> nav graph (built lazily, cached).</td></tr>
+        <tr><td><code>camera_frame(key, *, supersample, shadows)</code></td><td>On-demand camera render, outside the observation dict — for viewers attached to image-blind policies, so a step never pays for a frame nobody consumes. <code>supersample=1, shadows=False</code> renders a cheap preview; <code>None</code> follows the quality preset. Requires <code>render_config</code>.</td></tr>
         <tr><td><code>get_world()</code> / <code>get_occupancy_grid()</code></td><td>The current <code>World</code> / its <code>OccupancyGrid</code>.</td></tr>
         <tr><td><code>true_pose</code> · <code>goal</code> · <code>robot_radius</code> · <code>active_path</code></td><td>Ground-truth pose, current <code>GoalSpec</code>, robot radius, the path the built-in pursuit is tracking (for viz).</td></tr>
       </tbody>
@@ -516,7 +875,7 @@ obs, reward, terminated, truncated, info = env.step([0.5, 0.1])   <span class="c
         <tr><td><code>goal_local</code></td><td><code>(3,) f32</code></td><td>robot frame <code>x_forward, y_left, Δyaw</code> — the <b>pose</b> goal modality</td></tr>
         <tr><td><code>front_rgb</code></td><td><code>(H,W,3) u8</code></td><td>first-person camera (wide/fisheye configurable)</td></tr>
         <tr><td><code>goal_rgb</code></td><td><code>(H,W,3) u8</code></td><td>image rendered at the goal — the <b>image</b> goal modality</td></tr>
-        <tr><td><code>third_rgb</code> / <code>topdown_rgb</code></td><td><code>(H,W,3) u8</code></td><td>third-person / top-down cameras</td></tr>
+        <tr><td><code>third_rgb</code> / <code>topdown_rgb</code></td><td><code>(H,W,3) u8</code></td><td>third-person / top-down cameras — the only two views that <b>contain the robot</b>; the ego cameras sit inside its shell, so <code>front_rgb</code> / <code>goal_rgb</code> hide it (see <a href="#photorealism">Photorealism</a>)</td></tr>
         <tr><td><code>floor_map_rgb</code></td><td><code>(Hm,Wm,3) u8</code></td><td>human-facing floor map</td></tr>
         <tr><td><code>floor_map_semantic</code></td><td><code>(C,Hm,Wm) u8</code></td><td>per-category semantic raster</td></tr>
         <tr><td><code>instruction</code></td><td><code>str</code></td><td>language goal (the <b>language</b> modality)</td></tr>
@@ -572,7 +931,7 @@ class BasePolicy:                          <span class="cmt"># optional viz / li
       <thead><tr><th>symbol</th><th>role</th></tr></thead>
       <tbody>
         <tr><td><code>POLICIES</code></td><td><code>("astar", "omnivla", "nav2-plan", "nav2-closed")</code></td></tr>
-        <tr><td><code>make_env(recipe, *, camera, policy, max_lin_vel, lang)</code></td><td>builds the env; <code>camera=True</code> adds <code>front_rgb/goal_rgb/instruction</code> + a <code>RenderConfig</code>; caps <code>max_lin_vel</code> at 0.5 for OmniVLA (its trained regime) else 1.0.</td></tr>
+        <tr><td><code>make_env(recipe, *, camera, policy, max_lin_vel, lang)</code></td><td>builds the env; <code>camera=True</code> attaches a <code>RenderConfig</code> + <code>instruction</code>, but only <code>policy="omnivla"</code> puts <code>front_rgb/goal_rgb</code> in the obs dict (a full render per step) — image-blind policies get viewer frames via <code>env.camera_frame</code> instead; caps <code>max_lin_vel</code> at 0.5 for OmniVLA (its trained regime) else 1.0.</td></tr>
         <tr><td><code>setup_ros_bridge(env, export_map)</code></td><td>exports the occupancy grid for Nav2, inits rclpy, wraps the env in a <code>SimBridge</code> (lazy ROS import).</td></tr>
         <tr><td><code>make_policy(name, *, env, bridge, checkpoint, goal_modality, replan_every)</code></td><td>constructs a policy by name, deferring torch / rclpy imports.</td></tr>
       </tbody>
@@ -600,7 +959,7 @@ class BasePolicy:                          <span class="cmt"># optional viz / li
           <source src="img/demo_astar.mp4" type="video/mp4">
           <img src="img/demo_astar.gif" alt="A* oracle demo">
         </video>
-        <figcaption><b>A* oracle</b> — A* on the inflated grid + pure pursuit. Seed 3.</figcaption>
+        <figcaption><b>A* oracle</b> — A* on the inflated grid + pure pursuit. Seed 0.</figcaption>
       </figure>
       <figure class="demo">
         <video autoplay loop muted playsinline>
@@ -675,8 +1034,10 @@ action = policy(obs, info)     <span class="cmt"># {"mode": "waypoints", "waypoi
     <p>The viewer is a read-only mirror — GUI callbacks and floor clicks push command dicts onto a
        queue that the main loop drains into <code>env.apply_command()</code>. What you get:</p>
     <ul>
-      <li><b>Scene:</b> ground, world prisms + GLB assets, robot, a red goal cylinder, an orange
-        planned path, and a red LiDAR point cloud.</li>
+      <li><b>Scene:</b> ground, world prisms + GLB assets + render-time architecture, robot, a red
+        goal cylinder, an orange planned path, and a red LiDAR point cloud — lit by the same
+        <a href="#photorealism">rig</a> as the offscreen renderer (an HDRI environment map, matching
+        directional and point lights with cascaded shadows, and outdoor fog).</li>
       <li><b>Episode</b> folder: seed input + reset.</li>
       <li><b>Control</b> folder: a <code>mode</code> dropdown —
         <code>idle</code> / <code>&lt;policy&gt;</code> (the policy name: <code>astar</code>,
@@ -684,8 +1045,18 @@ action = policy(obs, info)     <span class="cmt"># {"mode": "waypoints", "waypoi
         a stop button, and a "show lidar" toggle.</li>
       <li><b>Language</b> folder: type an instruction and "send instruction" to override it for
         language-conditioned policies.</li>
+      <li><b>Camera</b> folder: the default third-person camera follows behind the robot. Disable
+        <code>follow robot</code> for a free map view, or adjust its back distance, height, and
+        look-at height, and azimuth with the sliders. Mouse orbit/zoom changes are captured into
+        these settings, so the adjusted relative view continues following the robot.</li>
       <li>A picture-in-picture <b>front camera</b> and a status line (mode · distance-to-goal ·
-        SUCCESS / COLLISION).</li>
+        effective loop rate [Hz], a 25-step rolling mean that reads the nominal 5&nbsp;Hz when
+        healthy and dips only when a phase saturates the control period · SUCCESS / COLLISION).
+        For image-blind policies (astar / nav2-*) the PiP frame is rendered
+        on demand at <code>--pip-hz</code> (default 2&nbsp;Hz), only while a browser is attached,
+        and as a preview (no supersampling, no shadows) so it fits inside the 0.2&nbsp;s control
+        period; OmniVLA's PiP simply mirrors the <code>front_rgb</code> observation it already
+        pays for.</li>
     </ul>
 
     <h3>Setting a goal</h3>
@@ -729,9 +1100,12 @@ pixi run -e ros rviz                         <span class="cmt"># use the "2D Goa
         <tr><td><code>--checkpoint</code></td><td><code>None</code></td><td>OmniVLA checkpoint dir override</td></tr>
         <tr><td><code>--replan-every</code></td><td><code>2</code></td><td>OmniVLA forward-pass period</td></tr>
         <tr><td><code>--no-camera</code></td><td><code>off</code></td><td>disable camera rendering</td></tr>
+        <tr><td><code>--quality</code></td><td><code>high</code></td><td><code>fast</code> drops shadows / supersampling / architecture (see <a href="#photorealism">Photorealism</a>)</td></tr>
         <tr><td><code>--export-map</code></td><td><code>out/ros_demo</code></td><td>map dir exported for Nav2</td></tr>
         <tr><td><code>--speed</code></td><td><code>1.0</code></td><td>realtime factor</td></tr>
         <tr><td><code>--record</code></td><td><code>None</code></td><td>save poses/actions to an <code>.npz</code></td></tr>
+        <tr><td><code>--timing</code></td><td><code>off</code></td><td>print per-phase loop timings (policy · step · viz · pip · sleep) every 25 steps</td></tr>
+        <tr><td><code>--pip-hz</code></td><td><code>2.0</code></td><td>viewer front-camera refresh when the policy takes no camera obs (0 disables)</td></tr>
         <tr><td><code>--max-steps</code></td><td><code>0</code></td><td>exit after N steps (0 = forever)</td></tr>
         <tr><td><code>--autopilot</code></td><td><code>off</code></td><td>start with the policy active</td></tr>
       </tbody>
@@ -753,13 +1127,16 @@ pixi run -e ros rviz                         <span class="cmt"># use the "2D Goa
     <div class="tw"><table>
       <thead><tr><th>task</th><th>what it does</th></tr></thead>
       <tbody>
-        <tr><td><code>pixi run check-hooks</code></td><td>format check + lint + full test suite</td></tr>
-        <tr><td><code>pixi run test</code> / <code>format</code> / <code>lint</code></td><td>individual dev tasks (ruff + pytest)</td></tr>
+        <tr><td><code>pixi run check-hooks</code></td><td>format check + lint + typecheck + full test suite</td></tr>
+        <tr><td><code>pixi run test</code> / <code>format</code> / <code>lint</code> / <code>typecheck</code></td><td>individual dev tasks (ruff + mypy + pytest)</td></tr>
         <tr><td><code>pixi run gen-maps</code></td><td>floor-map tiles for all recipes/seeds → <code>out/floormaps/</code></td></tr>
         <tr><td><code>pixi run gen-world</code></td><td>one world → every artifact under <code>out/&lt;world_id&gt;/</code></td></tr>
         <tr><td><code>pixi run oracle-eval</code></td><td>closed-loop A* oracle eval (success rate / SPL)</td></tr>
         <tr><td><code>pixi run render-preview</code></td><td>camera preview grid (pinhole/wide/fisheye × 4 views)</td></tr>
+        <tr><td><code>pixi run gl -- &lt;args&gt;</code></td><td>run <code>python &lt;script|-m module&gt; …</code> on macOS' native GL instead of software OSMesa — orders of magnitude faster, needs a GUI session (see <a href="#setup">Rendering &amp; system quirks</a>)</td></tr>
         <tr><td><code>pixi run fetch-assets</code></td><td>download + normalize CC0 mesh assets (<code>--only CAT</code>, <code>--force</code>)</td></tr>
+        <tr><td><code>pixi run fetch-textures</code> / <code>fetch-all</code></td><td>download CC0 photo PBR map sets / both asset kinds (<code>--only SLOT</code>, <code>--update-hashes</code>)</td></tr>
+        <tr><td><code>pixi run polyhaven-entry</code></td><td>print a manifest block for a Poly Haven model (<code>--slug</code>, <code>--category</code>, <code>--res</code>, <code>--scale-mode</code>, <code>--single-instance</code>)</td></tr>
         <tr><td><code>pixi run capture-astar</code> / <code>-e omnivla capture-omnivla</code> / <code>-e full capture-nav2</code></td><td>render the per-policy demo clips → <code>docs/img/demo_*.{gif,mp4}</code> (see <a href="#demos">Demos</a>)</td></tr>
         <tr><td><code>pixi run sim</code></td><td>sim + policy + viser (<code>--policy …</code>, <code>--headless</code> for batch)</td></tr>
         <tr><td><code>pixi run -e omnivla sim-omnivla</code></td><td>sim driven by OmniVLA + viser</td></tr>
@@ -784,11 +1161,42 @@ pixi run -e ros rviz                         <span class="cmt"># use the "2D Goa
       <li>artifact determinism (<code>world.json</code> / <code>floor_map.png</code> / occupancy grid / <code>nav_graph.json</code> identical for a seed)</li>
       <li>LiDAR matches an analytic solution; the robot never penetrates walls; collision rollback behaves</li>
       <li>world↔pixel round-trip error below one map cell</li>
-      <li>connectivity across all recipes × many seeds; nav-graph reachability agrees with occupancy-grid A* (hard requirement for recipe/A* graphs; a regression test for the skeleton fallback, saving mismatching seeds)</li>
+      <li>connectivity across all recipes × many seeds; nav-graph reachability agrees with occupancy-grid A* (hard requirement for recipe/A* graphs; a regression test for the skeleton fallback, saving mismatching seeds); every admitted goal is at least <code>MIN_START_GOAL_PATH_LENGTH</code> of actual A* path from spawn, not just straight-line distance</li>
+      <li>sign boards appear only in the <i>visual</i> geometry purpose (collision / LiDAR / semantic meshes and the occupancy grid are provably unaffected); sign bitmaps are in-process deterministic</li>
+      <li>render-time architecture likewise: <code>_arch/</code> and <code>_dress/</code> keys never collide with entity ids, never appear outside the <i>visual</i> purpose, and building the scene at any quality leaves <code>world.yaml</code> and the occupancy grid byte-identical</li>
+      <li>facades: no glazing pane crosses a sign board, nothing standing proud of the face covers one, nothing reaches more than <code>MAX_PROJECTION</code> past the collision polygon, and a facade never costs more than 2 primitives (the alarm on the whole draw-call design)</li>
+      <li>fixtures stay strictly inside their own footprint and height, never appear for a non-visual purpose, and are empty at <code>fast</code>; dressing never leaves its host's footprint, which is the entire argument for it not needing to be an entity</li>
+      <li>the robot never reaches past its own collision circle or above <code>ROBOT_HEIGHT</code>, costs ≤ 6 primitives, never enters <code>world_meshes</code> under any purpose, and the ego camera provably sits inside its shell — which is why <code>camera_obs</code> hides it for <code>front_rgb</code> / <code>goal_rgb</code> and shows it for the exterior views</li>
+      <li>its shell separates from the floor by ≥ 0.30 luminance on every recipe × seed (the assertion is on the contrast achieved, not on where any threshold sits), the choice is identical at <code>fast</code> and <code>high</code>, and it falls back to the pale shell with no floor texture downloaded</li>
+      <li>floor clutter is <b>purely additive</b>: for three recipes × four seeds, adding it moves no existing entity, no spawn and no goal — the property the dedicated <code>named_rng</code> substream exists to buy</li>
+      <li>no downloaded asset exceeds the triangle budget, and no mesh in any recipe — entity, ground, architecture or sign — carries a <code>metallicRoughnessTexture</code></li>
+      <li>every downloaded GLB, fitted at the footprints its recipes actually place it in, stays
+        inside that footprint and touches at least one of its sides (<code>uniform</code> /
+        <code>repeat</code> / <code>stretch</code>; <code>height</code> is exempt by design and
+        pinned only on z); a tiled <code>repeat</code> unit never overflows the long axis; and every
+        footprint-fitting variant has <b>nothing left to crop</b> — its largest cluster plus the
+        supports under it already covers every component — the constant-free guard that stops a
+        future showcase GLB being fitted as if it were one object</li>
+      <li>every slot still falls back cleanly with nothing downloaded, so a fresh clone and the test suite never need the network</li>
+      <li>the lighting rig stays inside pyrender's light budget, never asks a point light to cast a shadow, and never aims a directional light upward; a shadowed patch is measurably darker than its sunlit twin</li>
+      <li>every catalog category has a <code>SurfaceFinish</code>; tinting applies to exactly the categories the instruction generator names; no material anywhere carries a <code>metallicRoughnessTexture</code>; normal and occlusion maps survive the GLB round trip into viser</li>
+      <li>the forked shaders are byte-identical to pyrender's except for the ACES hunk in <code>mesh.frag</code>, and tone mapping measurably reduces highlight clipping</li>
       <li>Gymnasium <code>env_checker</code>; ruff format + lint; and the pure A* oracle ≥ 95% success on 3 recipes × 20 seeds</li>
     </ul>
 
     <div class="note">Run everything at once with <code>pixi run check-hooks</code>.</div>
+
+    <h3>Profiling</h3>
+    <p>The interactive loop reports itself: <code>pixi run sim -- --timing</code> prints
+       per-phase timings (policy · step · viz · pip · sleep) and the effective step rate every
+       25 steps. The loop is paced by deadline — <code>sleep(max(0, t_next - now))</code> — so
+       at <code>--speed 1.0</code> a healthy run shows 5.00&nbsp;Hz with the slack in
+       <code>sleep</code>; a saturated phase shows up as <code>sleep ≈ 0</code> and a lower Hz.</p>
+    <p>For flame graphs, <code>py-spy</code> ships in the dev feature. pixi tasks run under
+       <code>clean-env</code>, so attach to the running PID rather than wrapping the command:</p>
+    <pre><code>pixi run sim &amp;                                        <span class="cmt"># or any other entry point</span>
+pixi run py-spy record --pid $(pgrep -f run_sim.py) -o flame.svg
+<span class="cmt"># kernels with ptrace_scope=1 need: sudo -E .pixi/envs/default/bin/py-spy ...</span></code></pre>
   </section>
 
   </main>

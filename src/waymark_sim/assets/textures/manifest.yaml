@@ -1,0 +1,341 @@
+# Photo textures: CC0 PBR map sets applied to prism surfaces and the ground.
+#
+# A slot is a catalog category (wall, pillar, path), floor/<recipe> for the
+# ground plane, or arch/<part> for render-time architecture. Per slot:
+#   tile_m: default metres per texture repeat
+#   tint:   multiply entity.color_rgb into the colour map (color_choices
+#           categories, whose colour is named in the instruction text, plus
+#           store/building, whose genre palette must survive the photo)
+# Per variant: key, source (url [+ per-map zip member], license, attribution),
+# an optional `tile_m` override and a `maps` block. `color` is required;
+# `normal` and `ao` are what make the surface read as a surface rather than a
+# photo pasted on a slab.
+#
+# tile_m is per variant because physical scale belongs to the photographed
+# material, not the slot: polished travertine and a 200 mm tile both belong on
+# a mall floor and cannot share one metres-per-repeat.
+#
+# The image files are git-ignored and fetched by `pixi run fetch-textures`,
+# which writes the raw bytes verbatim so the pinned sha256 is reproducible
+# anywhere. Pin new digests with `--update-hashes`. Every renderer falls back to
+# the procedural generators when a file has not been downloaded, so the test
+# suite and a fresh clone never need the network.
+#
+# Each map MUST be written as a one-line flow mapping: --update-hashes anchors
+# a digest to the `file:` on the same line.
+#
+# Sources are ambientCG (https://ambientcg.com), CC0-1.0, JPG. One zip per
+# variant carries Color, NormalGL, AmbientOcclusion, Roughness and Displacement,
+# so all three maps we use cost a single download. NormalGL (OpenGL, +Y up) is
+# the correct convention for both pyrender and three.js; NormalDX would invert
+# the lighting on every bump.
+#
+# Floors are 2K because they fill more of the frame than anything else and are
+# seen from 0.4 m; everything else is 1K. `fast` downsamples to 512 px and drops
+# the normal/ao maps (QualityPreset.photo_texture_px / pbr_maps), so the higher
+# tier costs the training path nothing.
+#
+# AO is only chased where the material has relief to occlude -- paving, tiles,
+# brick, fabric. Plaster and marble publish no AO map at all on ambientCG, and
+# on a flat wall there would be nothing for it to darken.
+schema_version: 3
+slots:
+  floor/supermarket:
+    tile_m: 2.0  # ~25 cm tiles: the source image is an 8x8 grid
+    variants:
+      - key: ac_tiles107
+        source:
+          url: https://ambientcg.com/get?file=Tiles107_2K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Tiles107_2K-JPG_Color.jpg, file: floor/tiles107_color.jpg, sha256: a74664ca3721976b9407d5b1bba65534f616eb2519ae16d76b4ec5f426530bdb}
+          normal: {member: Tiles107_2K-JPG_NormalGL.jpg, file: floor/tiles107_nor.jpg, sha256: 063e5e1ad15fadcf7453a2b6be8cb80d5d88da8aa79068f894a39f1414fef4db}
+          ao: {member: Tiles107_2K-JPG_AmbientOcclusion.jpg, file: floor/tiles107_ao.jpg, sha256: 63b3987f5b78bb6ecc693455ab30e5032bbc09cf98255de75abc5f85f50d3ff4}
+      - key: ac_tiles133a
+        source:
+          url: https://ambientcg.com/get?file=Tiles133A_2K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Tiles133A_2K-JPG_Color.jpg, file: floor/tiles133a_color.jpg, sha256: c83ba0aa0dd5c9cd03d7c51540b64c29f9dd32683511e61690b1113ddf4ec91c}
+          normal: {member: Tiles133A_2K-JPG_NormalGL.jpg, file: floor/tiles133a_nor.jpg, sha256: a614fa45ab9fbb4edf75daafe3cefbc19916dfd1cef3a842f0b426d76793bc61}
+          ao: {member: Tiles133A_2K-JPG_AmbientOcclusion.jpg, file: floor/tiles133a_ao.jpg, sha256: 5fb58639ce6939dec7c7d54fd7663426ea9a0099515ebb3a292d6f37958fbf68}
+  # tile_m 2.5 was the reason the mall floor read as metre-scale grey blobs
+  # rather than stone: real polished slabs are 0.6-1.2 m. The stones themselves
+  # were right, so only the scale changed, plus a pale travertine for variety.
+  # No marble on ambientCG publishes an AO map, and a polished slab has no
+  # relief for one to darken anyway.
+  floor/mall:
+    tile_m: 1.2
+    variants:
+      - key: ac_marble012
+        source:
+          url: https://ambientcg.com/get?file=Marble012_2K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Marble012_2K-JPG_Color.jpg, file: floor/marble012_color.jpg, sha256: 1e1ef2d556dcda237181590b4a7543a66ea49223ccf2d455000e05f37e8a8ec5}
+          normal: {member: Marble012_2K-JPG_NormalGL.jpg, file: floor/marble012_nor.jpg, sha256: 0e295859c9e55ba2dd147aed37a674aba90decaf91d3622d5aa8386441020649}
+      - key: ac_tiles078
+        source:
+          url: https://ambientcg.com/get?file=Tiles078_2K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Tiles078_2K-JPG_Color.jpg, file: floor/tiles078_color.jpg, sha256: 1b4f6b471bab1f7b4316a17a3713528daff47ede392bf4f937b05df25275700d}
+          normal: {member: Tiles078_2K-JPG_NormalGL.jpg, file: floor/tiles078_nor.jpg, sha256: 9624e0a4f7045805285227db861623f6698e1727bb4473ca3f2266e919cd7b69}
+      - key: ac_travertine009
+        source:
+          url: https://ambientcg.com/get?file=Travertine009_2K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Travertine009_2K-JPG_Color.jpg, file: floor/travertine009_color.jpg, sha256: d01dafb9087c7ab105307167748d922221c1de117864f2a03cb5f86243b82ecc}
+          normal: {member: Travertine009_2K-JPG_NormalGL.jpg, file: floor/travertine009_nor.jpg, sha256: b551e18777872604bc4aaba2adc4d3212841caa0ac544c02136f27a89a05dc22}
+          ao: {member: Travertine009_2K-JPG_AmbientOcclusion.jpg, file: floor/travertine009_ao.jpg, sha256: 628fcabb7eac5e94578a3b096335509174b01d39fa58be60ef6a4408a646c6e0}
+  floor/plaza:
+    tile_m: 2.5
+    variants:
+      - key: ac_pavingstones128
+        source:
+          url: https://ambientcg.com/get?file=PavingStones128_2K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: PavingStones128_2K-JPG_Color.jpg, file: floor/paving128_color.jpg, sha256: 27c78d83a9fa0f8c7cf466c27d49a68a21eae79721699ccd7bc572f8aa5a2936}
+          normal: {member: PavingStones128_2K-JPG_NormalGL.jpg, file: floor/paving128_nor.jpg, sha256: 34b7eaf8eecada1002027815bf120559eda18b127a0e145b973bc1bbae8d56dd}
+          ao: {member: PavingStones128_2K-JPG_AmbientOcclusion.jpg, file: floor/paving128_ao.jpg, sha256: ba18c0d0b58b4ae64470b30f9e8c8ca703cdad7e84902b53df33df3e789c1b26}
+      - key: ac_pavingstones070
+        source:
+          url: https://ambientcg.com/get?file=PavingStones070_2K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: PavingStones070_2K-JPG_Color.jpg, file: floor/paving070_color.jpg, sha256: 88eb9ff046729f424a524b72f72d1c6b3f8d40dce63f1dcef657682d6a4d7742}
+          normal: {member: PavingStones070_2K-JPG_NormalGL.jpg, file: floor/paving070_nor.jpg, sha256: 1dc40836265285b9e6ee936f16a9d1f68b5989d5debce2c005ad36542fe8d1df}
+          ao: {member: PavingStones070_2K-JPG_AmbientOcclusion.jpg, file: floor/paving070_ao.jpg, sha256: 0d6c5a92a7ef3ac6f38ca67bf46ab284241e6a034ae9280f89ea66f5135ecc9a}
+  wall:
+    tile_m: 2.5
+    variants:
+      - key: ac_plaster001
+        source:
+          url: https://ambientcg.com/get?file=Plaster001_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Plaster001_1K-JPG_Color.jpg, file: wall/plaster001_color.jpg, sha256: d3fe43282859ab7293ad41f2fa3c29f02df077e5bc326cf90a65cc588a4ac5a4}
+          normal: {member: Plaster001_1K-JPG_NormalGL.jpg, file: wall/plaster001_nor.jpg, sha256: ea293c335a0b9243f0a825573b81304b8f99e60b2c067e493d0792adf96dfc72}
+      - key: ac_plaster002
+        source:
+          url: https://ambientcg.com/get?file=Plaster002_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Plaster002_1K-JPG_Color.jpg, file: wall/plaster002_color.jpg, sha256: 94348c7b3031644449c5926581144d8a0b84ed15685faf0daa4e7a5807dffaca}
+          normal: {member: Plaster002_1K-JPG_NormalGL.jpg, file: wall/plaster002_nor.jpg, sha256: 585d97ccccdc9d63a541f95d4d9649ea19b4d79485bfd7312cca7ba879468b88}
+  pillar:
+    tile_m: 2.0
+    variants:
+      - key: ac_concrete016
+        source:
+          url: https://ambientcg.com/get?file=Concrete016_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Concrete016_1K-JPG_Color.jpg, file: pillar/concrete016_color.jpg, sha256: 8c874515553c3cd1078911db8a73a8d3faefc862729ab6d2fd79d65aefc4d9c2}
+          normal: {member: Concrete016_1K-JPG_NormalGL.jpg, file: pillar/concrete016_nor.jpg, sha256: 9c4f4097806a0f7117404a00f4e6ddfb4ee94589d7949e6cbe54d5e421356a9c}
+      - key: ac_concrete034
+        source:
+          url: https://ambientcg.com/get?file=Concrete034_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Concrete034_1K-JPG_Color.jpg, file: pillar/concrete034_color.jpg, sha256: 8ceb9186d990b31fce785e06fdc6974c160f1d27c43f6160266f164deba713aa}
+          normal: {member: Concrete034_1K-JPG_NormalGL.jpg, file: pillar/concrete034_nor.jpg, sha256: e509eb9dfa978e780fbebfd2acacc2ce158b5b7ced722ddc0759039dd51e18ca}
+  path:
+    tile_m: 1.5
+    variants:
+      - key: ac_pavingstones136
+        source:
+          url: https://ambientcg.com/get?file=PavingStones136_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: PavingStones136_1K-JPG_Color.jpg, file: path/paving136_color.jpg, sha256: 5291854f8a7fcf554f2e278e36426eee9de65dd71d93c7f837b2c3f80ca42cfa}
+          normal: {member: PavingStones136_1K-JPG_NormalGL.jpg, file: path/paving136_nor.jpg, sha256: a302144995a7d7b638864a8f28ed1c8bf68d8c7b6c6e3daac6ad5b0bbf4bc9c0}
+          ao: {member: PavingStones136_1K-JPG_AmbientOcclusion.jpg, file: path/paving136_ao.jpg, sha256: 249e4bb7fdfc71290d6a9311b2214777f762984a7d14d4e9cf416c2b6d6d7eee}
+      - key: ac_pavingstones131
+        source:
+          url: https://ambientcg.com/get?file=PavingStones131_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: PavingStones131_1K-JPG_Color.jpg, file: path/paving131_color.jpg, sha256: 98644aad83a6d570c1b66e48ecad9211a73c320f5a53021a46d98bf453f041db}
+          normal: {member: PavingStones131_1K-JPG_NormalGL.jpg, file: path/paving131_nor.jpg, sha256: 6593f4057cb20b87ddfa1cb4e40f4369c16bffc29f69ce0024040391bc5ae5ff}
+          ao: {member: PavingStones131_1K-JPG_AmbientOcclusion.jpg, file: path/paving131_ao.jpg, sha256: 7aed04c5bca54561120818ef892dedfc470a9de9b48896e0b9cc45a81e52b5ab}
+  # Storefront and building cladding. `tint: true` because the genre palette in
+  # gen/recipes/palettes.py is what tells a pharmacy from a jeweller, so the
+  # photo supplies grain and the palette supplies hue -- the colour map is
+  # neutralised first (materials._neutralize) so the two do not fight.
+  # Non-directional cladding only. Board-formed concrete and travertine both
+  # have strong parallel banding that reads as wood planking once it is
+  # stretched over a 4 m shopfront -- measured in preview_mall.png, not guessed.
+  store:
+    tile_m: 2.0
+    tint: true
+    variants:
+      - key: ac_paintedplaster017
+        source:
+          url: https://ambientcg.com/get?file=PaintedPlaster017_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: PaintedPlaster017_1K-JPG_Color.jpg, file: store/paintedplaster017_color.jpg, sha256: ed8a69a6437de9d41d2cf380f7e6a216232fc4754f256c3405985c857547ffef}
+          normal: {member: PaintedPlaster017_1K-JPG_NormalGL.jpg, file: store/paintedplaster017_nor.jpg, sha256: 1bef1887c10e1ce104be1a557e4dbd7634ef6d5ece6e3b4237dab2d0962f57fa}
+      - key: ac_concrete042a
+        tile_m: 2.5
+        source:
+          url: https://ambientcg.com/get?file=Concrete042A_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Concrete042A_1K-JPG_Color.jpg, file: store/concrete042a_color.jpg, sha256: 22986233ff2b78703bc6808a351cafea0da80bfb76a932675034722a356f691c}
+          normal: {member: Concrete042A_1K-JPG_NormalGL.jpg, file: store/concrete042a_nor.jpg, sha256: 404bc2653f47bfde272792048091431998baa879599cc682b01903eecd18414f}
+          ao: {member: Concrete042A_1K-JPG_AmbientOcclusion.jpg, file: store/concrete042a_ao.jpg, sha256: 8c941072f216dbb16e992e48589c9fab3d6767f7b6ef266841745765410a0ed2}
+  building:
+    tile_m: 2.5
+    tint: true
+    variants:
+      - key: ac_concrete047a
+        source:
+          url: https://ambientcg.com/get?file=Concrete047A_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Concrete047A_1K-JPG_Color.jpg, file: building/concrete047a_color.jpg, sha256: 74cbb49d821ac1a26dde8adf54527d84400c07aaf4e49918aed060a8a4715071}
+          normal: {member: Concrete047A_1K-JPG_NormalGL.jpg, file: building/concrete047a_nor.jpg, sha256: 5e4fa823e8af86feb9de7ea46c8bbfba1d761998787f23df1e548b319e86b8a2}
+          ao: {member: Concrete047A_1K-JPG_AmbientOcclusion.jpg, file: building/concrete047a_ao.jpg, sha256: b75c94f7798e72fe595fef0c55e98ec93b2c6efe912b76f53af8f3dcc8195251}
+      - key: ac_concrete048
+        source:
+          url: https://ambientcg.com/get?file=Concrete048_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Concrete048_1K-JPG_Color.jpg, file: building/concrete048_color.jpg, sha256: 1bf2156b86866732660e6d3ccd1942598ac2b9e73a9bb97a23763574ac4d7722}
+          normal: {member: Concrete048_1K-JPG_NormalGL.jpg, file: building/concrete048_nor.jpg, sha256: 16d110670d8a1ca4dd85d498bb46afaa6953456878dae7ab6717053600dddcfc}
+          ao: {member: Concrete048_1K-JPG_AmbientOcclusion.jpg, file: building/concrete048_ao.jpg, sha256: 4d1f849c3a7881e6b634616918f6a4c0c2defe67529d05c5809084e36a9fbbe7}
+      - key: ac_bricks075a
+        tile_m: 1.2
+        source:
+          url: https://ambientcg.com/get?file=Bricks075A_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Bricks075A_1K-JPG_Color.jpg, file: building/bricks075a_color.jpg, sha256: 9e5e42ea1ec80a8657b52cd074738ba32752d610b2c16f9a5024ff2ac2ec3cb2}
+          normal: {member: Bricks075A_1K-JPG_NormalGL.jpg, file: building/bricks075a_nor.jpg, sha256: 1dfe375828b87c3188e2c9f52da2d5a6c1389ea1c004403d7a6f51174801984b}
+          ao: {member: Bricks075A_1K-JPG_AmbientOcclusion.jpg, file: building/bricks075a_ao.jpg, sha256: 6edcb70b6074bd0fd403a19a768d3b7bb94b8664c33e50321f974fecfcc991b1}
+      - key: ac_bricks092
+        tile_m: 1.2
+        source:
+          url: https://ambientcg.com/get?file=Bricks092_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Bricks092_1K-JPG_Color.jpg, file: building/bricks092_color.jpg, sha256: 0602ee6408e34cd31921f6a0599812a6e5859254c9928d11aedd11a3138eebae}
+          normal: {member: Bricks092_1K-JPG_NormalGL.jpg, file: building/bricks092_nor.jpg, sha256: 0f7fa37cb8b2c8d2e9b1f4239cec77b6d51d2832fcd185e4272ce78ac6fb5049}
+          ao: {member: Bricks092_1K-JPG_AmbientOcclusion.jpg, file: building/bricks092_ao.jpg, sha256: b253ae30ae212945793630bfbe080d7cc7cbc15f8f5659683e5c6ac68a0be8a0}
+  kiosk:
+    tile_m: 0.8
+    variants:
+      # PaintedMetal012/014 were tried here and rejected: both are heavily
+      # rusted and peeling, which turns a working mall kiosk into a derelict
+      # one. A trading kiosk is clean painted sheet metal.
+      - key: ac_metalplates014
+        source:
+          url: https://ambientcg.com/get?file=MetalPlates014_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: MetalPlates014_1K-JPG_Color.jpg, file: kiosk/metalplates014_color.jpg, sha256: f92a412a5862412e008bc30df99ae180e3a876aa3e11e03ce82da66ecaa6fbbf}
+          normal: {member: MetalPlates014_1K-JPG_NormalGL.jpg, file: kiosk/metalplates014_nor.jpg, sha256: 73d939230f658ab530c610d567bcf3037d3f9471ed137d68aabdb3993a25b1cf}
+          ao: {member: MetalPlates014_1K-JPG_AmbientOcclusion.jpg, file: kiosk/metalplates014_ao.jpg, sha256: 0f49392c30b0eb2d3ee3a47c8348d88da26f54f1798b3e88e76a1d5c393c31cf}
+  info_board:
+    tile_m: 1.0
+    variants:
+      - key: ac_metalplates014
+        source:
+          url: https://ambientcg.com/get?file=MetalPlates014_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: MetalPlates014_1K-JPG_Color.jpg, file: info_board/metalplates014_color.jpg, sha256: f92a412a5862412e008bc30df99ae180e3a876aa3e11e03ce82da66ecaa6fbbf}
+          normal: {member: MetalPlates014_1K-JPG_NormalGL.jpg, file: info_board/metalplates014_nor.jpg, sha256: 73d939230f658ab530c610d567bcf3037d3f9471ed137d68aabdb3993a25b1cf}
+          ao: {member: MetalPlates014_1K-JPG_AmbientOcclusion.jpg, file: info_board/metalplates014_ao.jpg, sha256: 0f49392c30b0eb2d3ee3a47c8348d88da26f54f1798b3e88e76a1d5c393c31cf}
+  promo_bin:
+    tile_m: 0.5
+    variants:
+      - key: ac_fabric045
+        source:
+          url: https://ambientcg.com/get?file=Fabric045_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Fabric045_1K-JPG_Color.jpg, file: promo_bin/fabric045_color.jpg, sha256: c262b80d58ae5ad1e87e690188f372a822ad4cdc08f59d944ea5818ac363c9d3}
+          normal: {member: Fabric045_1K-JPG_NormalGL.jpg, file: promo_bin/fabric045_nor.jpg, sha256: 31649ae483d26bc8c795de1994c6ceb365212b548dd2f09f0484bb45b0b76005}
+          ao: {member: Fabric045_1K-JPG_AmbientOcclusion.jpg, file: promo_bin/fabric045_ao.jpg, sha256: 3c6c3406205cdaaf0531f81a6ff931b0ea5f017aa806aa2b4b3f4f400436c5c2}
+      - key: ac_fabric030
+        source:
+          url: https://ambientcg.com/get?file=Fabric030_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Fabric030_1K-JPG_Color.jpg, file: promo_bin/fabric030_color.jpg, sha256: 6388762708722de48cdbdfb4878b9ae6d8012de5948d564006067b629f0b84ef}
+          normal: {member: Fabric030_1K-JPG_NormalGL.jpg, file: promo_bin/fabric030_nor.jpg, sha256: c9a8f4ff15527af0b226b8a8840405f944c45a32c2e4462864d3b0136827e6e2}
+          ao: {member: Fabric030_1K-JPG_AmbientOcclusion.jpg, file: promo_bin/fabric030_ao.jpg, sha256: c0f6be3cc6141868a44204dac5dc4a4f890ea585c0938bf9c06b7bf7ef99f802}
+  fountain:
+    tile_m: 0.8
+    variants:
+      - key: ac_travertine009
+        source:
+          url: https://ambientcg.com/get?file=Travertine009_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Travertine009_1K-JPG_Color.jpg, file: fountain/travertine009_color.jpg, sha256: 6561c87d92aef321aef4095fbcc5518cec4d711e642be6beaa90d13829e6cd2b}
+          normal: {member: Travertine009_1K-JPG_NormalGL.jpg, file: fountain/travertine009_nor.jpg, sha256: 635256a78537253a2d2bc5fef5fcda6e4e03349b960c57f15cf721b7cf5ba098}
+          ao: {member: Travertine009_1K-JPG_AmbientOcclusion.jpg, file: fountain/travertine009_ao.jpg, sha256: 6333a47aa0ee5007da41f095aad67536658a68cdd88a3d21e7dd4469fdb6389b}
+      - key: ac_rock020
+        tile_m: 1.2
+        source:
+          url: https://ambientcg.com/get?file=Rock020_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: Rock020_1K-JPG_Color.jpg, file: fountain/rock020_color.jpg, sha256: bc8f1967ffabbfdeb100f76aa1c45b1d3113017bed41a4744e4e46ad3f94333f}
+          normal: {member: Rock020_1K-JPG_NormalGL.jpg, file: fountain/rock020_nor.jpg, sha256: 30bc78eb34d5e3834feb4b0117465a7dc7fb41eab04d1506d19b94b462d1e74a}
+          ao: {member: Rock020_1K-JPG_AmbientOcclusion.jpg, file: fountain/rock020_ao.jpg, sha256: 11c51cae62ace954dbb45448a1b98fba02ac9b60d3f7b31a8499905fd5e54a2e}
+  # Render-time architecture, not an entity: a photographed lay-in ceiling grid
+  # in place of the procedural `tile` generator. tile_m is a 600 mm module.
+  arch/ceiling:
+    tile_m: 1.2
+    variants:
+      - key: ac_officeceiling001
+        source:
+          url: https://ambientcg.com/get?file=OfficeCeiling001_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: OfficeCeiling001_1K-JPG_Color.jpg, file: arch_ceiling/officeceiling001_color.jpg, sha256: 1a34c9db312a12c49365875630136e421d77e729f275ef93529ad20c0b336208}
+          normal: {member: OfficeCeiling001_1K-JPG_NormalGL.jpg, file: arch_ceiling/officeceiling001_nor.jpg, sha256: d9d337c9bf76b844c8e5f7839cac1dcc2b2f6eccec4cc1efe36d43f9e239b70c}
+          ao: {member: OfficeCeiling001_1K-JPG_AmbientOcclusion.jpg, file: arch_ceiling/officeceiling001_ao.jpg, sha256: 8fd06fe37279f2c3e2c4f2cfbb9930086a188d777967900809482f1db836f670}
+      - key: ac_officeceiling005
+        tile_m: 1.3
+        source:
+          url: https://ambientcg.com/get?file=OfficeCeiling005_1K-JPG.zip
+          license: CC0-1.0
+          attribution: ambientCG
+        maps:
+          color: {member: OfficeCeiling005_1K-JPG_Color.jpg, file: arch_ceiling/officeceiling005_color.jpg, sha256: 65fc441afe3ec51ff57077df46a94e5620465aa1acd8ade32a93d6e20c6c6044}
+          normal: {member: OfficeCeiling005_1K-JPG_NormalGL.jpg, file: arch_ceiling/officeceiling005_nor.jpg, sha256: f3aafd84f7d70d0f685761930683873c5e7555b0378ce332aeb7f68b52bcb80e}
+          ao: {member: OfficeCeiling005_1K-JPG_AmbientOcclusion.jpg, file: arch_ceiling/officeceiling005_ao.jpg, sha256: f3817e36c91cbcae3319cd753f5711fb084c4e89982204ca9a0f3b36027c90b3}
