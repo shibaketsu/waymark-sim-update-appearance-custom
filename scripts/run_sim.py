@@ -24,6 +24,21 @@ folder overrides the instruction for language-conditioned policies.
 
 from __future__ import annotations
 
+import ctypes
+import os
+
+# PyOpenGL / pyrender が初期化される前に NVIDIA の EGL 実体ライブラリを直接ロード
+try:
+    ctypes.CDLL("/lib/x86_64-linux-gnu/libEGL_nvidia.so.0", mode=ctypes.RTLD_GLOBAL)
+except Exception:
+    pass
+
+os.environ["PYOPENGL_PLATFORM"] = "egl"
+os.environ["__NV_PRIME_RENDER_OFFLOAD"] = "1"
+os.environ["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
+
+# --- この下に既存の import 文（from waymark_sim ... など）を配置 ---
+
 import argparse
 import functools
 import queue
@@ -130,11 +145,19 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--policy", choices=runners.POLICIES, default="astar")
-    parser.add_argument("--headless", action="store_true", help="disable the viser browser viewer")
-    parser.add_argument("--goal-modality", default="pose", help="OmniVLA goal conditioning")
+    parser.add_argument(
+        "--headless", action="store_true", help="disable the viser browser viewer"
+    )
+    parser.add_argument(
+        "--goal-modality", default="pose", help="OmniVLA goal conditioning"
+    )
     parser.add_argument("--checkpoint", default=None, help="OmniVLA checkpoint dir")
-    parser.add_argument("--replan-every", type=int, default=2, help="OmniVLA replan period")
-    parser.add_argument("--no-camera", action="store_true", help="disable the camera wipe")
+    parser.add_argument(
+        "--replan-every", type=int, default=2, help="OmniVLA replan period"
+    )
+    parser.add_argument(
+        "--no-camera", action="store_true", help="disable the camera wipe"
+    )
     parser.add_argument(
         "--quality",
         default="high",
@@ -158,7 +181,9 @@ def main() -> None:
     parser.add_argument(
         "--max-steps", type=int, default=0, help="exit after N steps (0=run forever)"
     )
-    parser.add_argument("--autopilot", action="store_true", help="start with the policy active")
+    parser.add_argument(
+        "--autopilot", action="store_true", help="start with the policy active"
+    )
     args = parser.parse_args(argv)
 
     need_bridge = args.policy in NAV2_POLICIES
@@ -195,7 +220,9 @@ def main() -> None:
     if not args.headless:
         from waymark_sim.viz.viser_app import VizServer
 
-        viz = VizServer(env, port=args.port, policy_label=args.policy, quality=args.quality)
+        viz = VizServer(
+            env, port=args.port, policy_label=args.policy, quality=args.quality
+        )
         viz.seed_input.value = args.seed
         viz.load_world()
         if args.autopilot:
@@ -250,7 +277,9 @@ def main() -> None:
                     viz.mode_dropdown.value = args.policy
                     last_goal = tuple(env.goal.pose)
                 elif cmd["type"] == "set_instruction":
-                    viz.instruction_md.content = f"**{env._instruction_text() or '(none)'}**"
+                    viz.instruction_md.content = (
+                        f"**{env._instruction_text() or '(none)'}**"
+                    )
 
             # Goals can also change outside the viewer (RViz 2D Goal Pose ->
             # bridge /goal_pose -> env); mirror them and activate the policy.
@@ -318,7 +347,9 @@ def main() -> None:
                 and viz.has_clients()
                 and time.monotonic() - t_pip >= pip_period
             ):
-                viz.set_camera_image(env.camera_frame("front_rgb", supersample=1, shadows=False))
+                viz.set_camera_image(
+                    env.camera_frame("front_rgb", supersample=1, shadows=False)
+                )
                 t_pip = time.monotonic()
             t4 = time.perf_counter()
 
@@ -345,7 +376,9 @@ def main() -> None:
         pass
     finally:
         if args.record:
-            np.savez_compressed(args.record, poses=np.asarray(poses), actions=np.asarray(actions))
+            np.savez_compressed(
+                args.record, poses=np.asarray(poses), actions=np.asarray(actions)
+            )
             print(f"saved {args.record} ({len(poses)} steps)")
         policy.cancel()
         if bridge is not None:

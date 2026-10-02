@@ -62,6 +62,7 @@ dependency-overrides = { pyopengl = "==3.1.6" }
 [feature.render.target.linux-64.activation.env]
 PYOPENGL_PLATFORM = "egl"
 
+
 [feature.render.target.osx-arm64.activation.env]
 PYOPENGL_PLATFORM = "osmesa"
 
@@ -160,7 +161,7 @@ test = { cmd = "pytest -m 'not ros and not omnivla'", clean-env = true }
 check-hooks = { depends-on = ["format-check", "lint", "typecheck", "test"] }
 gen-maps = { cmd = "python scripts/gen_floormaps.py", clean-env = true }
 gen-world = { cmd = "python scripts/gen_world.py", clean-env = true }
-sim = { cmd = "python scripts/run_sim.py", clean-env = true }
+sim = { cmd = "python scripts/run_sim.py", clean-env = true, env = { PYOPENGL_PLATFORM = "egl", __EGL_VENDOR_LIBRARY_FILENAMES = "/usr/share/glvnd/egl_vendor.d/10_nvidia.json", __NV_PRIME_RENDER_OFFLOAD = "1", __GLX_VENDOR_LIBRARY_NAME = "nvidia" } }
 oracle-eval = { cmd = "python scripts/run_oracle_eval.py", clean-env = true }
 render-preview = { cmd = "python scripts/render_preview.py", clean-env = true }
 # Runs `python <script|-m module> <args>` on macOS' native GL instead of software
