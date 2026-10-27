@@ -32,6 +32,21 @@ exclude = ["third_party"]
 # Scoped to the modules already clean under mypy; grow this list as more
 # modules are brought up to type-checked standard.
 files = [
+    "src/waymark_sim/rl/observations.py",
+    "src/waymark_sim/rl/base_policy.py",
+    "src/waymark_sim/rl/rear_policy.py",
+    "scripts/train_rear_bc.py",
+    "scripts/diagnose_hybrid.py",
+    "src/waymark_sim/rl/rewards.py",
+    "src/waymark_sim/rl/recovery.py",
+    "src/waymark_sim/rl/wandb_logging.py",
+    "src/waymark_sim/rl/env.py",
+    "src/waymark_sim/rl/evaluation.py",
+    "src/waymark_sim/rl/evaluation_viewer.py",
+    "src/waymark_sim/policy/sac_policy.py",
+    "scripts/run_sac.py",
+    "src/waymark_sim/env/random_goals.py",
+    "src/waymark_sim/env/navigation_metrics.py",
     "src/waymark_sim/gen/recipes/genres.py",
     "src/waymark_sim/gen/recipes/mall.py",
     "src/waymark_sim/gen/recipes/plaza.py",
@@ -52,6 +67,7 @@ files = [
 addopts = "-q"
 testpaths = ["tests"]
 markers = [
+    "rl: SAC integration tests (requires the rl pixi environment)",
     "ros: requires ROS 2 environment (run with: pixi run -e ros test-ros)",
     "render: requires EGL/GPU offscreen rendering",
     "slow: long-running test (>30s)",

@@ -28,7 +28,6 @@ from shapely.geometry import box as shapely_box
 from waymark_sim.core.rng import named_rng
 from waymark_sim.core.types import (
     Entity,
-    EntityFlags,
     GraphNodeSpec,
     GraphSpec,
     Region,
@@ -86,10 +85,6 @@ FRIDGE_CONTENTS = [
     ("meat", "meat fridge", "精肉の冷蔵ケース"),
 ]
 
-_INVISIBLE = EntityFlags(
-    collidable=True, lidar_visible=False, camera_visible=False, floorplan_visible=False
-)
-
 
 @register("supermarket", DEFAULTS)
 def build(seed: int, cfg: dict, attempt: int = 0) -> World:
@@ -102,7 +97,7 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
     wall = cat.spec("wall")
     entities: list[Entity] = []
 
-    # -- walls with entrance door gap on the south wall ------------------------
+    # -- walls with a closed entrance door on the south wall ------------------------
     door_x0, door_x1 = 2.2, 4.2
     wall_kw = dict(height=wall.height, color_rgb=wall.color_rgb, texture=wall.texture)
     entities += [
@@ -111,15 +106,18 @@ def build(seed: int, cfg: dict, attempt: int = 0) -> World:
         box_entity("wall_e", "wall", (w - t / 2, d / 2, 0.0), t, d - 2 * t, **wall_kw),
         box_entity("wall_s0", "wall", (door_x0 / 2, t / 2, 0.0), door_x0, t, **wall_kw),
         box_entity("wall_s1", "wall", ((door_x1 + w) / 2, t / 2, 0.0), w - door_x1, t, **wall_kw),
-        # Invisible barrier closing the door opening (robot stays inside).
+        # Opaque closed door: camera, LiDAR and collision agree the entrance is blocked.
         box_entity(
-            "door_barrier",
-            "barrier",
+            "entrance_door",
+            "door",
             ((door_x0 + door_x1) / 2, t / 2, 0.0),
             door_x1 - door_x0,
             t,
-            height=cat.spec("barrier").height,
-            flags=_INVISIBLE,
+            height=wall.height,
+            color_rgb=(0.25, 0.35, 0.42),
+            texture="metal",
+            names={"en": "closed entrance door", "ja": "閉じた入口ドア"},
+            semantics={"state": "closed"},
         ),
     ]
 

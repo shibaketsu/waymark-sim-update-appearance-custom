@@ -39,3 +39,25 @@ class CollisionChecker:
                 return current, True
             current = candidate
         return current, False
+
+
+class CollisionEvents:
+    """Count blocked-motion encounters; rearm after 5 cm of free displacement.
+
+    Pausing or rotating at the same contact does not create a new encounter.
+    This consumes physics collision flags, never LiDAR proximity thresholds.
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+        self._contact_pose: np.ndarray | None = None
+
+    def update(self, pose: np.ndarray, collided: bool) -> None:
+        position = np.asarray(pose)[:2]
+        if collided:
+            if self._contact_pose is None:
+                self.count += 1
+            self._contact_pose = position.copy()
+        elif self._contact_pose is not None:
+            if np.linalg.norm(position - self._contact_pose) >= 0.05:
+                self._contact_pose = None

@@ -89,3 +89,30 @@ def test_clutter_is_placed_collidable_and_never_a_goal(recipe):
         assert entity.flags.collidable and entity.flags.lidar_visible
         assert entity.flags.camera_visible
         assert not entity.is_landmark and entity.id not in goal_ids
+
+
+def test_supermarket_closed_entrance_agrees_across_sensors_and_collision():
+    from waymark_sim.core.collision import CollisionChecker
+    from waymark_sim.core.lidar import Lidar
+    from waymark_sim.core.world_index import WorldGeometryIndex
+    from waymark_sim.maps.occupancy import OccupancyGrid
+    from waymark_sim.render.mesh import entity_mesh
+
+    world = generate_world("supermarket", 0)
+    door = world.entity("entrance_door")
+    assert door.flags.collidable and door.flags.lidar_visible
+    assert door.flags.camera_visible and door.flags.floorplan_visible
+    index = WorldGeometryIndex(world)
+    pose = np.array([3.2, 1.0, -np.pi / 2])
+    lidar = Lidar()
+    forward = np.argmin(np.abs(lidar.config.angles()))
+    assert lidar.scan(index, pose)[forward] == pytest.approx(0.8, abs=0.01)
+    collision = CollisionChecker(index, world.robot_radius)
+    for _ in range(100):
+        pose, _ = collision.move(pose, 0.5, 0.0, dt=0.02)
+    assert pose[1] >= 0.2 + world.robot_radius - 1e-6
+    assert not OccupancyGrid.from_world(world).is_free_world((3.2, 0.1))
+    mesh = entity_mesh(door)
+    assert mesh.bounds[0, 0] == pytest.approx(2.2)
+    assert mesh.bounds[1, 0] == pytest.approx(4.2)
+    assert mesh.bounds[1, 2] == door.height

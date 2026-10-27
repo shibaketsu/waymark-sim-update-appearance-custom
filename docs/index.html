@@ -821,7 +821,7 @@ obs, reward, terminated, truncated, info = env.step([0.5, 0.1])   <span class="c
     <div class="tw"><table>
       <thead><tr><th>member</th><th>description</th></tr></thead>
       <tbody>
-        <tr><td><code>reset(*, seed, options)</code></td><td>Seed drives generation; a seeded reset restarts the identical episode. <code>options={"world": …}</code> swaps in a custom world.</td></tr>
+        <tr><td><code>reset(*, seed, options)</code></td><td>Seed drives generation; a seeded reset restarts the identical episode. <code>options={"world": …}</code> swaps in a custom world. <code>options={"goal_pose": [x, y, yaw?]}</code> overrides the goal before observations and metrics are built (yaw defaults to 0).</td></tr>
         <tr><td><code>step(action)</code></td><td>Returns the gym 5-tuple. <code>terminated</code> = within <code>goal.radius</code>; <code>truncated</code> = <code>max_episode_steps</code>.</td></tr>
         <tr><td><code>apply_command(cmd)</code></td><td>Interactive commands (below) — how the viewer / ROS goals mutate the episode.</td></tr>
         <tr><td><code>get_nav_graph()</code></td><td>The <code>networkx</code> nav graph (built lazily, cached).</td></tr>
@@ -930,8 +930,8 @@ class BasePolicy:                          <span class="cmt"># optional viz / li
     <div class="tw"><table>
       <thead><tr><th>symbol</th><th>role</th></tr></thead>
       <tbody>
-        <tr><td><code>POLICIES</code></td><td><code>("astar", "omnivla", "nav2-plan", "nav2-closed")</code></td></tr>
-        <tr><td><code>make_env(recipe, *, camera, policy, max_lin_vel, lang)</code></td><td>builds the env; <code>camera=True</code> attaches a <code>RenderConfig</code> + <code>instruction</code>, but only <code>policy="omnivla"</code> puts <code>front_rgb/goal_rgb</code> in the obs dict (a full render per step) — image-blind policies get viewer frames via <code>env.camera_frame</code> instead; caps <code>max_lin_vel</code> at 0.5 for OmniVLA (its trained regime) else 1.0.</td></tr>
+        <tr><td><code>POLICIES</code></td><td><code>astar, omnivla, sac, nav2-plan, nav2-closed</code></td></tr>
+        <tr><td><code>make_env(recipe, *, camera, policy, max_lin_vel, lang, quality, max_episode_steps)</code></td><td>builds the env; camera observations include front_rgb/goal_rgb for OmniVLA and front_rgb for SAC. Image-blind policies use env.camera_frame for viewer previews. Learned waypoint policies default to max_lin_vel=0.5 m/s; other policies use 1.0 m/s.</td></tr>
         <tr><td><code>setup_ros_bridge(env, export_map)</code></td><td>exports the occupancy grid for Nav2, inits rclpy, wraps the env in a <code>SimBridge</code> (lazy ROS import).</td></tr>
         <tr><td><code>make_policy(name, *, env, bridge, checkpoint, goal_modality, replan_every)</code></td><td>constructs a policy by name, deferring torch / rclpy imports.</td></tr>
       </tbody>
@@ -1064,6 +1064,127 @@ action = policy(obs, info)     <span class="cmt"># {"mode": "waypoints", "waypoi
        there facing the approach heading, and the policy activates and replans. Goals can also
        arrive from <b>RViz's "2D Goal Pose"</b> (published on <code>/goal_pose</code>) when a Nav2
        policy is running; the two viewers stay in sync because both share <code>env.goal</code>.</p>
+    <p>To start driving to a coordinate immediately, pass <code>--goal X Y [YAW]</code>.
+       X and Y are world coordinates in meters; YAW is in radians and defaults to 0.
+       Choose a reachable point in free space. The initial observation and goal image already
+       reflect this goal. A viewer reset restores the generated episode goal.</p>
+    <p>The supermarket's south entrance is sealed by an opaque, closed metal door.
+       It replaces the former invisible collision barrier at the same footprint. Camera,
+       LiDAR, floorplan and collision geometry all see the door, avoiding an apparently
+       open exit that the robot cannot traverse. This applies to newly generated supermarket
+       worlds; restart the simulation to regenerate the map. Previously exported worlds
+       retain their stored geometry and must be regenerated to adopt the change.</p>
+    <h4>Repeated random coordinate goals</h4>
+    <p>Collision counting: the viewer and episode logs show collision <em>events</em>.
+      Only physics movement blocked by the robot disc intersecting a collidable polygon
+      counts; nearby LiDAR returns and A* safety margins do not count. Continuous contact,
+      pauses and rotations at the same location remain one event. A collision-free step
+      at least 5 cm from the most recent blocked position rearms counting (smaller repeated
+      contacts remain grouped). Counts reset with each goal episode.
+      Random-goal JSONL <code>collisions</code> now counts events;
+      <code>collision_steps</code> and <code>collision_seconds</code> retain blocked control
+      steps and their duration (not exact physical contact time). Summary version 2 totals
+      include interrupted/excluded navigation episodes; recovery stays separate.
+      Older logs used <code>collisions</code> for blocked steps, so compare definitions first.
+      The environment retains <code>info.collision_count</code> as blocked steps for existing
+      RL consumers and adds <code>info.collision_events</code>. The existing
+      <code>pixi run -e omnivla sim-omnivla-random --episodes 100 --seed 0</code> task
+      enables recording automatically in <code>out/navigation</code>.</p>
+
+    <p><code>--random-goals</code> starts the policy immediately and samples a new goal after
+       each arrival or timeout. The map and robot position are preserved between episodes.
+       Coordinates are sampled uniformly from cell centers in the robot's connected free-space
+       component, with obstacles inflated by the robot radius; goal yaw faces the approach from
+       the episode start. Goals are at least <code>--goal-min-distance</code> meters away
+       (default 2). The map is used to select goals, not passed as an extra policy input.</p>
+    <pre><code>pixi run -e omnivla sim-omnivla-random --episodes 100
+pixi run -e omnivla sim-omnivla-random --episodes 0      <span class="cmt"># unlimited; Ctrl+C stops</span>
+pixi run sim-random -- --headless --no-camera --episodes 10</code></pre>
+    <p><code>--episodes N</code> counts attempted goals, including timeouts; 0 means unlimited.
+       Each goal has a default limit of 1000 active-policy control steps (200 seconds of driving),
+       configurable with <code>--episode-max-steps</code>. Success takes precedence over timeout.
+       Idle and teleop steps do not consume this limit.
+       The console reports the outcome, distance, steps, collisions and cumulative success count.
+       <code>env.begin_goal_episode(goal_pose)</code> starts each goal at the current pose.
+       Every new goal refreshes observations and clears the policy's cached plan, tracking path
+       and episode counters. Coordinate episodes use a generic instruction; for OmniVLA use
+       pose or image conditioning, rather than language alone. A viewer reset restarts the
+       sequence with the selected seed; manual goals replace the current attempt.
+       <code>--max-steps</code> remains a global run limit. <code>--goal</code> and
+       <code>--random-goals</code> are mutually exclusive.</p>
+
+    <h4>Random-goal timeout recovery</h4>
+    <p>Before the next random goal, timeouts now invoke <code>--timeout-recovery lidar</code>
+       by default. The current policy is cancelled, 360° LiDAR selects a robot-wide open
+       corridor, and the robot turns and physically travels up to 1 m at at most 0.25 m/s.
+       Clearance is checked during translation and collision checks remain enabled.
+       Recovery has a bounded step budget, respects the global step limit, updates the
+       viewer at the configured simulation speed, and can be stopped by switching the
+       viewer out of policy mode. A collision or less than 5 cm of recovery travel stops
+       the run rather than teleporting or retrying indefinitely. A pose outside the
+       goal-sampling free space also stops the run. No recovery is run after the last
+       requested episode or when the global step limit has already been reached.</p>
+    <pre><code>pixi run -e omnivla sim-omnivla-random --episodes 100 --timeout-recovery lidar
+# Disable recovery for an ablation:
+pixi run -e omnivla sim-omnivla-random --episodes 100 --timeout-recovery none</code></pre>
+    <p>The timed-out goal is finalized as a failure (SPL zero) before recovery. Recovery
+       is excluded from both the failed trial and the next goal's distance and steps.
+       Its distance, collision count, completion flag and start/end poses are appended to
+       the matching <code>*.recovery.jsonl</code>; the summary also reports recovery totals.
+       The next goal starts at the actual post-recovery pose with refreshed observations
+       and a reset policy. Successful goals continue directly without recovery.</p>
+    <p>This simulator recovery assumes a circular footprint and full-circle usable LiDAR.
+       Physical deployment needs footprint-aware swept collision checking, sensor freshness
+       checks, velocity/acceleration limits and emergency-stop integration. Nav2's
+       <a href="https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/core_servers/configuring_behavior_server/">Behavior Server</a>
+       provides related collision-checked spin and backup behaviors. The simulator routine
+       is a prototype for that integration, not an already validated real-robot controller.</p>
+
+    <h4>A* reference overlay</h4>
+    <p>Random-goal experiments overlay the fixed A* reference used for SPL in cyan-blue,
+       alongside the orange policy prediction. The reference starts at the episode's actual
+       starting pose and stays fixed while the robot moves, making detours visible. It is
+       refreshed on each new goal/reset and removed when no reference exists. Toggle
+       <code>Control → show A* reference</code> to hide it. This display uses the cached
+       evaluator path; it neither replans every frame nor changes VLA inputs or control.
+       SAC visual evaluation also displays its own existing reward/SPL reference in blue.
+       No extra CLI flags are required; restart an existing viewer to load the new UI.</p>
+
+    <h4>Random-goal SPL and VLA baseline metrics</h4>
+    <p>Random-goal mode automatically measures each completed goal and shows the mean SPL
+       in the viewer. Following the SPL formula in
+       <a href="https://arxiv.org/abs/1807.06757">Anderson et al., On Evaluation of Embodied Navigation Agents</a>,
+       <code>SPL_i = success_i × L_i / max(L_i, P_i)</code>; the reported SPL is the mean
+       over eligible completed trials, including failed/time-limited trials with SPL zero.
+       Here success uses the simulator's existing arrival radius (normally 0.5 m), without
+       an explicit agent DONE action. This is an adaptation of the evaluation protocol.</p>
+    <p><code>L_i</code> is fixed at goal assignment: the 8-connected A* path on the
+       robot-radius-inflated occupancy grid, including connections from the actual start
+       and to the target coordinate. It is a grid approximation to continuous geodesic
+       distance. <code>P_i</code> sums actual XY displacement over control steps, including
+       detours and reversing. Pure rotation adds no path length. A* is used only by the
+       evaluator and goal sampler, and is never passed to OmniVLA. The reference is to the
+       goal coordinate, while arrival is radius-based; SPL is capped at one accordingly.</p>
+    <pre><code># Pure OmniVLA, no residual SAC or rear skill:
+pixi run -e omnivla sim-omnivla-random --episodes 100 --seed 0
+# Optional explicit output path (must not already exist):
+pixi run -e omnivla sim-omnivla-random --episodes 100 --seed 0 --metrics-out out/navigation/omnivla_seed0.jsonl
+# Targeted metric and runner tests:
+pixi run test-navigation-metrics</code></pre>
+    <p>Default output is <code>out/navigation/JST_TIMESTAMP.jsonl</code>, one appended row per
+       trial, plus <code>JST_TIMESTAMP.summary.json</code> updated atomically after each trial.
+       JSONL records start/goal poses, world ID, initial goal bearing, shortest-path length,
+       actual distance, SPL, success/timeout, collisions, active simulation time, steps and
+       total absolute yaw rotation. Summary records run settings, success rate, mean SPL,
+       scored/excluded/interrupted counts. Streaming keeps memory bounded for unlimited runs.</p>
+    <p>Ctrl+C, the global step cap, reset and replaced goals record partial attempts as
+       interrupted; they are excluded from the completed-trial means. Manual goals, teleop,
+       teleport/instruction edits and missing A* references are explicitly excluded from
+       scored SPL and aggregate success rate. No straight-line fallback silently replaces
+       a missing reference. Since SPL does not directly penalize spinning, inspect rotation,
+       time and collision counts alongside it. Consecutive goals start where the previous
+       trial ended: different policies may therefore sample different goal sequences even
+       with the same RNG seed. Use identical fixed start/goal trials for strict model comparisons.</p>
 
     <h3>Run scenarios</h3>
     <h4>A* oracle (default env)</h4>
@@ -1071,7 +1192,8 @@ action = policy(obs, info)     <span class="cmt"># {"mode": "waypoints", "waypoi
 
     <h4>OmniVLA (omnivla env — needs the checkpoint)</h4>
     <pre><code>pixi run -e omnivla sim-omnivla                          <span class="cmt"># goal modality: pose</span>
-pixi run -e omnivla sim-omnivla --goal-modality language+pose</code></pre>
+pixi run -e omnivla sim-omnivla --goal-modality language+pose
+pixi run -e omnivla sim-omnivla --goal 5 5 0             <span class="cmt"># world coordinates; starts driving</span></code></pre>
 
     <h4>Nav2 in the browser (full env, two terminals)</h4>
     <pre><code>pixi run -e full nav2                       <span class="cmt"># terminal 1: Nav2 stack</span>
@@ -1093,11 +1215,16 @@ pixi run -e ros rviz                         <span class="cmt"># use the "2D Goa
       <tbody>
         <tr><td><code>--recipe</code></td><td><code>supermarket</code></td><td>also <code>mall</code>, <code>plaza</code></td></tr>
         <tr><td><code>--seed</code></td><td><code>0</code></td><td>world/episode seed</td></tr>
-        <tr><td><code>--policy</code></td><td><code>astar</code></td><td><code>astar</code> | <code>omnivla</code> | <code>nav2-plan</code> | <code>nav2-closed</code></td></tr>
+        <tr><td><code>--goal X Y [YAW]</code></td><td>episode goal</td><td>initial world goal in meters/radians (yaw defaults to 0); activates the policy</td></tr>
+        <tr><td><code>--random-goals</code></td><td><code>off</code></td><td>repeat reachable random coordinate-goal episodes</td></tr>
+        <tr><td><code>--episodes</code></td><td><code>0</code></td><td>number of random-goal attempts including timeouts; 0 = unlimited</td></tr>
+        <tr><td><code>--episode-max-steps</code></td><td><code>1000</code></td><td>per-episode control-step limit; random mode advances on timeout</td></tr>
+        <tr><td><code>--goal-min-distance</code></td><td><code>2.0</code></td><td>minimum straight-line random-goal distance in meters; must exceed 0.5</td></tr>
+        <tr><td><code>--policy</code></td><td><code>astar</code></td><td><code>astar</code> | <code>omnivla</code> | <code>sac</code> | <code>nav2-plan</code> | <code>nav2-closed</code></td></tr>
         <tr><td><code>--port</code></td><td><code>8080</code></td><td>viser port</td></tr>
         <tr><td><code>--headless</code></td><td><code>off</code></td><td>disable the viewer (for <code>--record</code> / batch)</td></tr>
         <tr><td><code>--goal-modality</code></td><td><code>pose</code></td><td>OmniVLA goal conditioning</td></tr>
-        <tr><td><code>--checkpoint</code></td><td><code>None</code></td><td>OmniVLA checkpoint dir override</td></tr>
+        <tr><td><code>--checkpoint</code></td><td><code>None</code></td><td>OmniVLA checkpoint directory or SAC model.zip (SAC default: latest saved dated run, then out/sac/model.zip)</td></tr>
         <tr><td><code>--replan-every</code></td><td><code>2</code></td><td>OmniVLA forward-pass period</td></tr>
         <tr><td><code>--no-camera</code></td><td><code>off</code></td><td>disable camera rendering</td></tr>
         <tr><td><code>--quality</code></td><td><code>high</code></td><td><code>fast</code> drops shadows / supersampling / architecture (see <a href="#photorealism">Photorealism</a>)</td></tr>
@@ -1110,6 +1237,405 @@ pixi run -e ros rviz                         <span class="cmt"># use the "2D Goa
         <tr><td><code>--autopilot</code></td><td><code>off</code></td><td>start with the policy active</td></tr>
       </tbody>
     </table></div>
+
+    <h3 id="sac">SAC waypoint navigation</h3>
+    <p>Soft Actor-Critic (SAC) supports two modes: an independent waypoint policy
+       (<code>direct</code>, retained for existing checkpoints), and a correction policy that
+       consumes frozen OmniVLA predictions (<code>residual</code>). Stable Baselines3 2.7.0
+       supplies twin critics, a stochastic actor,
+       replay learning and automatic entropy-temperature tuning. Inference is deterministic.</p>
+    <h4>OmniVLA + residual SAC</h4>
+    <h4>Continuous goals with shared scripted recovery</h4>
+    <p>Use this protocol to compare complete systems with recovery enabled. Success keeps
+      the current pose and samples the next goal; timeout runs the existing LiDAR escape
+      (up to 1 m) before sampling. There is no automatic teleport between goals. Limited timeout recovery continues from the current pose if it remains in
+      goal-sampling free space. For raster boundary disagreements, a planning-only anchor
+      within three grid cells is accepted only when the exact swept robot disc can connect
+      without intersecting any obstacle. The robot stays at its actual pose. This anchor
+      is shared by training goal selection and continuous simulator evaluation; the connector
+      length is included in the A* reference. Actual collisions and disconnected anchors
+      still stop the run without teleporting. Near walls,
+      recovery retries corridor selection with a smaller margin (robot radius + 5 mm),
+      retaining physics collision checks. Contact invokes five control steps at −0.3 m/s in both VLA and SAC;
+      this is scripted assistance, not learned recovery. Contact recovery is included in episode
+      distance, time, collisions and training rewards. Between-episode timeout recovery remains
+      outside SPL and is separately recorded by the simulator evaluation. If the SAC
+      learning loop raises an exception, it saves model.zip, metadata with training_status/error,
+      and replay when requested before re-raising. Resume from that checkpoint or an existing
+      best_model.zip if a run failed before this safeguard was added.</p>
+    <pre><code>pixi run -e rl-omnivla sac-train-continuous --timesteps 10000 --eval-every 1000 --eval-episodes 5 --save-replay --seed 0
+# Continue an existing residual model under the new protocol (writes a new dated run):
+pixi run -e rl-omnivla sac-train-continuous --resume out/sac/2026-10-23_13-42-05/model.zip --timesteps 10000 --seed 0
+# Run sequentially to share GPU resources; output paths are generated automatically.
+pixi run -e omnivla sim-omnivla-continuous --checkpoint checkpoints/omnivla-original --episodes 100 --seed 1000
+pixi run -e rl-omnivla sim-sac-continuous --checkpoint out/sac/TIMESTAMP/best_model.zip --episodes 100 --seed 1000</code></pre>
+    <p>New config fields <code>continuous_goals</code> and <code>contact_recovery_steps</code>
+      default to false/0 for old checkpoints. Training flags are <code>--continuous-goals</code>
+      (or <code>--no-continuous-goals</code>) and <code>--contact-recovery-steps</code>.
+      Changing these on resume discards old replay and repeats warmup, because transitions
+      change. Continuous training starts at the map spawn, keeps the map at
+      <code>world_seed_offset</code>, uses the exact robot-radius goal-sampling margin and
+      ignores the maximum goal distance (matching the simulator's unrestricted random goals).
+      Evaluate additional map seeds separately. Periodic and standalone SAC validation reset
+      with a seed only at the start of each evaluation batch, then continue between episodes.</p>
+    <p>The simulator's <code>--sac-recovery-steps</code> overrides a checkpoint's contact
+      recovery setting; the continuous evaluation task explicitly sets 5 even for older models.
+      That enables evaluating an old model with assistance, but does not retroactively train it
+      under those conditions. For pure-policy independent comparisons keep using the baseline
+      tasks. Continuous runs share rules, not identical later goals: each policy's previous
+      position affects the next sampled goal. Do not mix their results with independent trials.</p>
+<h4>Residual SAC baseline and matched VLA evaluation</h4>
+    <p>The baseline freezes OmniVLA and trains a single SAC actor to add 16 bounded
+      XY corrections to its eight waypoints (default ±0.8 m per axis). It has no rear BC,
+      no front-exit termination and no relative-to-base correction cap. The absolute cap
+      and the existing forward-only pursuit controller still limit reachable motions;
+      this baseline does not add a learned reversing controller or embodiment adaptation.</p>
+    <p>Inputs are front RGB resized to 64×64, local goal, measured velocity, contact,
+      previous residual action and the actual frozen VLA waypoints. No LiDAR or A* enters
+      the actor. A* is used in training reward shaping. Existing rewards remain unchanged:
+      arrival +20; progress weight 2; collision −10 per blocked control step; deviation 0.1;
+      time 0.01; smoothness 0.005; path change 0.5; bending 0.1; residual effort 0.02;
+      travel 0.05; timeout 2. Training collision events and blocked steps are logged separately.</p>
+    <pre><code># Short initial run; inspect learning curves before extending the budget.
+pixi run -e rl-omnivla sac-train-baseline --timesteps 10000 --eval-every 1000 --eval-episodes 5 --save-replay --seed 0
+pixi run -e rl-omnivla tensorboard
+
+# Same simulator, high-quality cameras, goals, limits, metrics and viewer for both policies.
+# Use a seed outside training worlds (defaults: 0–15; validation: 16–19).
+pixi run -e omnivla sim-omnivla-baseline --episodes 100 --seed 1000 --metrics-out out/navigation/vla_seed1000.jsonl
+pixi run -e rl-omnivla sim-sac-baseline --checkpoint out/sac/TIMESTAMP/best_model.zip --episodes 100 --seed 1000 --metrics-out out/navigation/residual_seed1000.jsonl</code></pre>
+    <p><code>sac-train-baseline</code> is the existing SAC implementation with an explicit
+      residual-only preset, high-quality 320×240 camera observations and unrestricted relative
+      correction ratio. New runs save under <code>out/sac/YYYY-MM-DD_HH-MM-SS/</code> with
+      <code>model.zip</code>, metadata JSON and TensorBoard logs. The frozen OmniVLA checkpoint
+      is recorded in metadata; use the same checkpoint for standalone VLA evaluation
+      (<code>--checkpoint</code> on the VLA command). Training can be extended with
+      <code>--resume PATH/model.zip</code>; older hybrid runs are not the baseline.</p>
+    <p>Both baseline evaluation tasks use <code>scripts/run_sim.py</code> and
+      <code>NavigationMetrics</code>: SPL, success, collision events, blocked steps/time and
+      trajectories' travelled length. Per-episode JSONL and a sibling summary JSON are written;
+      existing files are never overwritten. SAC checkpoint paths and metadata are validated before
+      creating a simulator or metrics file. Replace TIMESTAMP with an actual saved run directory.
+      UI includes the robot, predicted path and A* reference.
+      Evaluation is deterministic SAC inference, at target 1× simulation speed (compute may make
+      it slower). Keep the default two-control-step replan period/action repeat for comparisons.</p>
+    <p><code>--independent-goals</code> resets to the same world's spawn before each random
+      goal so the goal sequence is independent of policy outcomes. It skips between-episode
+      recovery. For multiple maps, repeat both commands with the same other held-out seeds.
+      Avoid manual intervention in benchmark runs. The VLA comparison task explicitly sets
+      <code>--vla-recovery-steps 0</code>: legacy VLA has five scripted reverse steps after
+      collision, while the frozen residual base has none. Old continuous-run results are therefore
+      not paired comparisons with these new tasks.</p>
+    <p>For the original continuous random-goal experiment, use
+      <code>sim-sac-random --control-mode residual --checkpoint PATH --episodes 100 --seed 0</code>.
+      It shares the VLA random-goal UI and metrics, but equal seeds do not imply equal later
+      start/goal pairs because sampling depends on each policy's position. Timeout recovery remains
+      separately recorded. The training wrapper's periodic validation uses its own goal distribution;
+      use the shared simulator tasks above for final VLA-versus-SAC reporting.</p>
+    <pre><code>pixi install -e rl-omnivla
+pixi run -e rl-omnivla sac-train-residual --episodes 1000000
+pixi run -e rl-omnivla tensorboard
+<span class="cmt"># choose the newly trained residual run</span>
+pixi run -e rl-omnivla sac-eval-view --checkpoint out/sac/YYYY-MM-DD_HH-MM-SS/model.zip --episodes 20
+<span class="cmt"># compare the original OmniVLA on the same seeds, starts and goals</span>
+pixi run -e rl-omnivla sac-eval --checkpoint out/sac/YYYY-MM-DD_HH-MM-SS/model.zip --episodes 20 --base-only
+pixi run -e rl-omnivla sim-sac-random --checkpoint out/sac/YYYY-MM-DD_HH-MM-SS/model.zip --episodes 10</code></pre>
+    <p>The frozen pose-conditioned OmniVLA receives 320×240 current and goal images plus the
+       relative goal. It predicts eight XY waypoints; its 0.1 m output units are converted to
+       metres. SAC receives the usual 26-value state and optional 64×64 front image, plus a
+       separate 16-value <code>base_waypoints</code> observation (XY divided by 0.8 m, without
+       clipping). SAC emits 16 bounded correction values. Execution uses
+       <code>corrected_XY = OmniVLA_XY + residual_scale × SAC_action</code>; default
+       <code>--residual-scale 0.8</code> bounds each coordinate correction to ±0.8 m. Zero
+       correction preserves the base XY path, including points beyond the direct policy's
+       bounds. Yaw is derived from the corrected path for the existing pursuit controller.</p>
+    <p>OmniVLA is frozen and runs once per SAC decision (default two control steps). The exact
+       base prediction supplied to the actor is cached for execution; the next observation
+       contains the next state's prediction. One stateless 7B model is shared between training
+       and validation. The deterministic correction head is initialized to zero; stochastic
+       exploration during training still perturbs the path. <code>--no-image</code> disables
+       only SAC's CNN; OmniVLA always needs images and a CUDA GPU. Use
+       <code>--omnivla-checkpoint PATH</code> for a non-default base checkpoint. Its resolved
+       path, mode and correction scale are stored with each SAC model.</p>
+    <p>Residual mode adds three penalties to the reward below: <code>−0.1 × path_bending</code>
+       (mean <code>1−cos</code> of adjacent nonzero path segment turns),
+       <code>−0.02 × mean(residual_action²)</code>, and <code>−0.05 × travelled_metres</code>.
+       These discourage zigzags, unnecessary corrections and excess travel, alongside A*
+       progress, collision and temporal path-change terms. All terms refer to the executed
+       corrected path and are logged under <code>reward/*</code>. The correction bound may
+       prevent large route changes; improvement requires training and held-out comparison.</p>
+    <p>Existing direct SAC checkpoints remain loadable but cannot be resumed as residual SAC
+       because the observation meanings and dimensions differ. Start a new residual run.
+       Resume a residual run using <code>sac-train-residual --resume PATH</code>; its saved scale
+       and base checkpoint are preserved. Evaluation automatically restores the saved mode.
+       <code>--base-only</code> applies zero correction and saves <code>report_omnivla.json</code>;
+       corrected evaluation saves <code>report.json</code>. Reports include success, SPL,
+       collisions, travelled distance and mean path-change/bending penalties (closer to zero
+       means less penalty). Use identical evaluation flags for comparisons. The base-only
+       option also works with <code>sac-eval-view</code>.</p>
+    <h4>Independent SAC (existing mode)</h4>
+    <pre><code>pixi install -e rl
+pixi run -e rl sac-train --episodes 1000000
+pixi run -e rl tensorboard
+pixi run -e rl sac-eval --episodes 20
+pixi run -e rl sac-eval-view --episodes 20
+pixi run -e rl sim-sac-random --episodes 10
+pixi run -e rl sim-sac --goal 5 5 0
+pixi run -e rl test-sac</code></pre>
+    <p>Training defaults to <strong>1,000,000 completed episodes</strong>. A goal arrival or
+       timeout counts as one training episode; periodic evaluation and LiDAR recovery steps
+       do not add episodes. Use <code>--episodes N</code> to change the count, or
+       <code>--timesteps N</code> to stop by SAC decision steps instead (mutually exclusive).
+       With <code>--resume</code>, the episode count is additional episodes in the new run.
+       <code>time/completed_episodes</code> records progress in TensorBoard/W&amp;B; the requested
+       budget is also stored in checkpoint metadata.</p>
+    <p><code>sac-eval-view</code> (or <code>sac-eval --view</code>) shows the actual evaluation
+       episodes at 1× real-time speed. Open <code>http://localhost:8080</code>; evaluation waits
+       for a browser connection before starting and pauses between decisions if disconnected.
+       Use <code>--port</code> to change the port. The robot, goal, predicted waypoint path and
+       front image (for RGB policies) update every control step, including action-repeat steps.
+       Camera controls remain available; goal/reset/teleoperation controls are disabled to keep
+       evaluation conditions unchanged. Seeds, rewards and JSON reports match headless evaluation.
+       Slow inference/rendering can reduce playback speed; steps never run faster to catch up.</p>
+    <p>Training uses a compact CNN for the front RGB image and an MLP for a 26-value state.
+       The RGB image is resized to 64×64, retaining the simulator's standard 4:3 camera geometry
+       before resizing. State contains robot-relative goal XY / 30 m, cos/sin of desired heading
+       difference, distance / 30 m, cos/sin of goal bearing, measured linear/angular velocity
+       normalized by 0.5 m/s and 2 rad/s, last collision flag, and the previous 16-value action.
+       State values are clipped to [-1,1]. No LiDAR, world pose, map, A* path or goal image is
+       given to the actor. This matches OmniVLA's pose-goal information, with temporal/control
+       history added; it does not implement language/image-goal conditioning.</p>
+    <p>SAC learns 16 continuous values in [-1,1], representing eight absolute XY offsets from
+       the current robot frame. Each axis is scaled by 0.8 m; rear and lateral offsets are allowed.
+       Yaw is derived from point-to-point tangents because the existing pursuit controller uses
+       XY only. The result uses OmniVLA's waypoint dictionary, <code>(8,3) [x,y,yaw]</code>, via
+       the existing <code>(8,4) [x/0.1,y/0.1,cos(yaw),sin(yaw)]</code> adapter.
+       A decision executes two control steps (0.4 s), matching the default OmniVLA replan period.
+       Maximum linear speed is 0.5 m/s. The metadata records the repeat period for inference.</p>
+    <p>At reset, training samples a robot-clear start position, uniform initial yaw and a reachable
+       goal 2–6 m away. It computes one fixed A* route on the inflated map. Let <code>D</code> be
+       remaining arc length from the closest route projection plus cross-track distance,
+       <code>e</code> be cross-track distance in meters, <code>C</code> the number of collided
+       control steps, and <code>Δa²</code> the mean squared change of normalized actions.</p>
+    <pre><code>reward = 2 (D_previous - 0.99 D_next)
+       + 20 × arrival
+       - 10 × C
+       - 0.1 × min(e², 4)
+       - 0.01
+       - 0.005 × Δa²
+       - 0.5 × path_change
+       - 2 × timeout</code></pre>
+    <p><code>path_change</code> compares consecutive predicted waypoint paths in world
+       coordinates. The traversed portion of the old path is removed; both future paths are
+       sampled at eight equal arc distances over their shared horizon. Differences up to
+       0.05 m are ignored. The cost is the mean squared excess displacement divided by the
+       waypoint scale squared (default 0.8²), capped at 4. Thus its default penalty is between
+       0 and −2 per decision. The first prediction after reset has no path-change penalty.
+       This encourages temporal path consistency; smooth physical motion still requires
+       validation with the tracking controller. TensorBoard/W&amp;B records
+       <code>reward/path_change</code>. Set <code>--path-change-weight 1.0</code> to strengthen
+       it or <code>0</code> to disable it. New runs default to 0.5. Resuming a legacy checkpoint
+       adopts the new penalty; changing reward settings discards the saved replay buffer and
+       warms up a new one. Standalone evaluation uses the checkpoint's saved reward settings,
+       including the old definition for legacy models.</p>
+    <p>This is discounted potential shaping with <code>Phi=-D</code>, so progress is measured
+       along the obstacle-aware reference rather than straight toward the goal. On arrival,
+       the next potential is zero; time-limit truncations retain it for SAC's bootstrapping.
+       Arrival takes precedence over timeout. Path deviation is a soft preference, allowing
+       alternate routes rather than enforcing an exact track. For the SAC policy, A* is used for reward,
+       goal sampling and evaluation; the optional rear skill also uses it as a training teacher. Success is within 0.5 m; goal yaw is an input but is not
+       part of the arrival criterion. Each decision reports individual reward components.</p>
+    <h3>2026-10-19 staged hybrid repair check</h3>
+    <p>Five matched rear-start diagnostic trials (seed 0, worlds 20000–20019, 100-decision
+       limit) gave: legacy best 0/5 arrivals; rear + uncorrected OmniVLA 4/5;
+       continuous hybrid after 128 training decisions 4/5; legacy best with a 0.5 relative
+       correction bound 0/5; legacy best with a 0.2 bound 3/5; combined continuous hybrid
+       with a 0.2 bound after 256 training decisions 4/5. The combined model switched once
+       in each successful trial; one colliding failure remains. These short pilots do not
+       establish superiority over OmniVLA or long-run learning stability.</p>
+    <p>Artifacts are under <code>out/sac/staged_repair/</code>, with the comparison in
+       <code>comparison.json</code> and the combined policy in <code>stage3/best_model.zip</code>.
+       Stage 2 verified fixed-seed selection before/after a training step (2/2 arrivals both
+       times). Stage 3 validated three fixed trials at training steps 128, 192 and 256,
+       all 3/3 arrivals with no collisions or loops. The five rear-start trials are separate
+       from this small periodic validation set. Legacy collision summaries counted only
+       the last substep; new diagnostic summaries use cumulative control-step collisions,
+       so those historical collision counts must not be compared directly.</p>
+    <h3>Diagnose rear turns and handoffs</h3>
+    <p><code>hybrid-diagnose</code> tests reproducible rear-facing starts on world seeds
+       20000–20019. Rear-only tests run without OmniVLA/GPU; hybrid tests use the saved SAC
+       and OmniVLA, and base tests replace the SAC correction with zero while keeping rear BC.
+       Use matching seeds and episode counts for comparisons. Reports save each control mode,
+       bearing before/after, position, distance and collision at every decision, plus switch
+       counts. Rear steps are simulator control steps (0.2 s); hybrid/base steps are SAC
+       decisions (normally 0.4 s). A successful rear turn means within ±60°, not goal arrival.</p>
+    <pre><code>pixi run -e rl hybrid-diagnose --checkpoint PATH/best_model.zip --mode rear --episodes 100 --steps 40 --out out/diagnose_rear.json
+pixi run -e rl-omnivla hybrid-diagnose --checkpoint PATH/best_model.zip --mode hybrid --episodes 5 --steps 100 --out out/diagnose_hybrid.json
+pixi run -e rl-omnivla hybrid-diagnose --checkpoint PATH/best_model.zip --mode base --episodes 5 --steps 100 --out out/diagnose_base.json</code></pre>
+    <p>Run GPU diagnoses sequentially after stopping any existing OmniVLA evaluation.
+       A passing rear-only test does not validate BC's full A* trajectory or the learned
+       front policy. Repeated rear/SAC switches with little translation indicate a handoff
+       loop; compare base mode to isolate the effect of SAC corrections.</p>
+    <p>Evaluation browser scenes now default to <code>--view-quality high</code>;
+       <code>--view-quality fast</code> restores lightweight geometry. This only changes the
+       viewer, preserving the policy camera's training-time fast render and resolution.
+       Reset, teleoperation and goal-changing controls remain disabled during evaluation
+       to keep trial conditions reproducible. Existing running viewers require a restart.</p>
+    <h3>Compare residual-only and switching controllers</h3>
+    <p>Training, evaluation and <code>sim-sac</code> accept
+       <code>--control-mode auto|residual|hybrid</code>. The default <code>auto</code> uses saved
+       settings (or the supplied rear checkpoint). <code>residual</code> explicitly disables
+       rear BC even when the checkpoint enables it.
+       <code>hybrid</code> requires a rear checkpoint, supplied explicitly or saved in metadata.
+       Both explicit modes require residual SAC, not a direct SAC checkpoint.</p>
+    <pre><code># Compare the switching effect using the SAME SAC checkpoint and evaluation seeds:
+pixi run -e rl-omnivla sac-eval --checkpoint PATH/model.zip --control-mode residual --episodes 20 --seed 0
+pixi run -e rl-omnivla sac-eval --checkpoint PATH/model.zip --control-mode hybrid --rear-checkpoint REAR/model.pt --episodes 20 --seed 0
+# Add --view for real-time visualization.
+# Train the two methods separately (outputs get separate timestamp directories):
+pixi run -e rl-omnivla sac-train-residual --control-mode residual --episodes 1000000
+pixi run -e rl-omnivla sac-train-residual --control-mode hybrid --rear-checkpoint REAR/model.pt --episodes 1000000</code></pre>
+    <p>Reports default to <code>report_residual.json</code> and <code>report_hybrid.json</code>
+       beside the SAC checkpoint, preserving both comparison results. They record the resolved
+       controller and configuration, success rate, SPL, collisions and per-episode travel,
+       return, length and rear decisions. Keep seeds, world ranges and episode limits equal.
+       Comparing one checkpoint isolates the runtime switch; comparing separately trained
+       models evaluates the full training methods. New hybrid and residual runs both sample all initial headings; legacy hybrid runs
+       used front-only training. Returns across
+       models with different saved reward weights are not directly comparable.</p>
+    <h3>Front residual SAC + rear A* imitation</h3>
+    <p>Collision cost now defaults to −10 per collided control step (previously −2).
+       Set <code>--collision-weight</code> on training; the default also applies on resume.
+       Changed rewards or residual limits discard old replay and restart warmup.
+       Existing weights need further training to learn the larger penalty.</p>
+    <p>Train the rear skill separately by behavior cloning (BC): its inputs are 36 conservative
+       bins of 360° LiDAR and four relative-goal features (normalized x/y and bearing cosine/sine).
+       Its outputs are eight local XY waypoints, supervised with MSE against A* paths on an
+       inflated map. Training randomizes rear goal bearings; validation uses separate world seeds.
+       No privileged A* map is needed by this skill at runtime.</p>
+    <p>A fixed selector activates the rear skill at goal bearings beyond ±90° and returns to
+       OmniVLA + residual SAC within ±60°. BC's initial predicted lateral direction chooses the
+       turn side (a near-zero prediction falls back to the goal bearing). An explicit controller
+       holds linear speed at zero and turns at up to 1.5 rad/s until handoff. Thus immediate
+       rotation is controller-enforced, not a learned guarantee; the full BC path is not tracked.
+       Turn direction is held during the maneuver to prevent switching jitter. This rear skill
+       handles orientation, while forward travel remains the residual policy's responsibility.</p>
+    <p>New hybrid runs use continuous episodes across rear/SAC handoffs, with all initial
+       headings. Leaving the front half-plane no longer terminates training. The observation
+       adds <code>rear_active</code> so the critic can distinguish the hysteretic controller
+       state. During rear control the offered SAC action is ignored by the environment;
+       transitions remain in replay with the offered action, and the critic learns this
+       action-independent recovery dynamics. Recovery costs −0.05 per decision in addition
+       to existing time/collision costs. SAC can therefore learn the future consequences of
+       turning away. OmniVLA and rear BC stay frozen. Legacy front-only checkpoints remain
+       evaluable but cannot resume into this observation format; start a new hybrid run.</p>
+    <p>New residual runs bound each XY correction's norm to 0.2 times the corresponding
+       OmniVLA waypoint's norm, in addition to the existing per-axis metre limit. This limits
+       each waypoint's angular change to about 11.54° and keeps a zero base waypoint at zero; it does
+       not guarantee collision-free paths or bound the pursuit controller's heading error.
+       Set <code>--residual-max-ratio</code> in training/evaluation/diagnosis to change the
+       ratio in [0,1), or −1 to disable. Legacy checkpoints preserve their old unbounded
+       configuration unless explicitly overridden. The bound is recorded in metadata and
+       used by simulator inference.</p>
+    <p>Validation runs before training and every 1000 decisions by default, with the same
+       seeded trials each time. Best-model ranking is lexicographic: highest success rate,
+       fewest collisions, highest SPL, then fewest steps. Return remains a logged metric,
+       not a selection criterion. TensorBoard/W&amp;B <code>eval/*</code> records success,
+       collisions, switches, travel, timeout, stalled and loop rates. Complete per-trial
+       results and warnings are appended to <code>evaluation/metrics.jsonl</code>;
+       <code>evaluation/best.json</code> identifies the selected checkpoint's evaluation.
+       Prior runs' <code>evaluations.npz</code> remain readable but are no longer generated.</p>
+    <p>Warnings trigger on a success-rate drop of at least 0.4 from the best, at least 80%
+       of trials moving under 5 cm, or any trial with at least six switches and less than
+       0.5 m travel, or at least ten switches without arrival. <code>--stop-on-regression</code> stops and saves the final model at the
+       next callback when these conditions occur; best_model is preserved unless a better
+       score is observed. Use multiple seeds and larger evaluations before claiming an
+       improvement: small validation sets are diagnostic, not statistical proof.</p>
+    <pre><code># 1. Separate A* imitation; prints out/rear_bc/TIMESTAMP/model.pt
+pixi run -e rl rear-bc-train
+pixi run -e rl rear-tensorboard
+# 2. Continuous hybrid training with early regression detection
+pixi run -e rl-omnivla sac-train-residual --control-mode hybrid --rear-checkpoint out/rear_bc/TIMESTAMP/model.pt --timesteps 10000 --eval-every 1000 --eval-episodes 5 --stop-on-regression --save-replay
+# 3. Visual evaluation (rear path is saved in SAC metadata)
+pixi run -e rl-omnivla sac-eval-view --checkpoint out/sac/TIMESTAMP/model.zip
+# Existing residual models can also use the rear skill without retraining:
+pixi run -e rl-omnivla sac-eval-view --checkpoint PATH/model.zip --rear-checkpoint out/rear_bc/TIMESTAMP/model.pt</code></pre>
+    <p>The architecture is related to
+       <a href="https://www.sciencedirect.com/science/article/pii/S0004370299000521">Options (Sutton et al., 1999)</a>.
+       Unlike <a href="https://arxiv.org/abs/1609.05140">Option-Critic</a>, its selector and
+       termination conditions are fixed. Rear training is supervised BC, not SAC or
+       <a href="https://proceedings.mlr.press/v15/ross11a.html">DAgger</a>; on-policy data
+       aggregation is a possible extension if BC suffers from distribution shift.</p>
+    <p>Default hyperparameters: learning rate 3e-4, gamma 0.99, tau 0.005, replay capacity 10000,
+       warmup 1000 decisions, batch 128, one gradient update per decision, actor/critic MLPs
+       [256,256], and 500 decisions per episode. Training world seeds default to 0–15; periodic
+       validation uses 16–19, while standalone evaluation defaults to 10000–10019. Choose
+       non-overlapping ranges when overriding them. Reports include success rate, SPL,
+       collisions, distance, return and episode length. Periodic validation saves
+       <code>best_model.zip</code> by success-first ranking; <code>model.zip</code> is the final policy. Each checkpoint
+       needs its adjacent JSON metadata. Each training invocation defaults to a new <code>out/sac/YYYY-MM-DD_HH-MM-SS/</code> directory
+       (Asia/Tokyo time; simultaneous runs receive a numeric suffix). Models, metadata, replay
+       buffers, evaluation files, CSV and TensorBoard logs are kept together. Explicit
+       <code>--out PATH</code> selects that exact directory. Evaluation and simulation select the
+       latest dated run containing both <code>model.zip</code> and its metadata when
+       <code>--checkpoint</code> is omitted, falling back to the legacy
+       <code>out/sac/model.zip</code>. Evaluation reports default to the checkpoint directory.</p>
+    <p><code>--goal-max-distance</code> and <code>--world-count</code> control training difficulty.
+       <code>--no-image</code> is a pose-only ablation / CPU smoke mode, not an obstacle-aware
+       visual policy. <code>--device cpu</code> forces CPU learning. Resume with
+       <code>--resume out/sac/YYYY-MM-DD_HH-MM-SS/model.zip</code>; saved environment/reward settings are reused.
+       <code>--save-replay</code> also persists the replay buffer; without it, resumed learning
+       warms up a fresh buffer. Ctrl+C saves the current model. A short smoke run verifies
+       execution only; improved navigation requires training and held-out evaluation.</p>
+    <p>After a training timeout, the next automatic reset keeps the current map and robot pose.
+       A recovery controller uses the 360° LiDAR point cloud to find a corridor wide enough for
+       the robot, turns toward it and physically drives up to 1 m at at most 0.25 m/s. Clearance
+       is checked every control step, and recovery stops if blocked, on collision or at a bounded
+       step limit. If 1 m is impossible, it travels only the available safe distance and never
+       teleports. A new goal is then sampled and episode state is cleared. LiDAR is used only by
+       recovery; SAC inputs are unchanged. Recovery is outside replay experience and reward
+       accounting, preserving the timeout transition and penalty. Explicit seeded evaluation
+       resets and supplied start poses retain their reproducible behavior. Reset info reports
+       recovery distance, steps, collisions and completion under <code>timeout_recovery</code>.</p>
+
+    <h4>SAC progress in TensorBoard</h4>
+    <pre><code>pixi run -e rl sac-train
+<span class="cmt"># in a second terminal; open http://localhost:6006</span>
+pixi run -e rl tensorboard
+<span class="cmt"># evaluate the latest saved model with the 1x browser viewer</span>
+pixi run -e rl sac-eval-view --episodes 20
+<span class="cmt"># or choose a particular run</span>
+pixi run -e rl sac-eval-view --checkpoint out/sac/YYYY-MM-DD_HH-MM-SS/model.zip</code></pre>
+    <p>TensorBoard event files are always written under each run's <code>logs/</code> directory,
+       alongside <code>progress.csv</code>. The TensorBoard task scans all runs under
+       <code>out/sac</code>, allowing learning curves to be compared. Scalars include actor/critic
+       losses, entropy coefficient, episode returns, success rates, collisions, route deviation
+       and reward components. Periodic evaluation adds <code>eval/*</code> metrics when enabled.
+       The horizontal axis is SAC decision steps. <code>--tensorboard-log-every</code> defaults
+       to 100; episode completion, periodic evaluation and training completion also flush logs.
+       W&amp;B remains optional and can be used alongside TensorBoard.</p>
+
+    <h4>SAC progress in Weights &amp; Biases</h4>
+    <pre><code>pixi run -e rl wandb-login
+pixi run -e rl sac-train --wandb --wandb-project waymark-sim --wandb-name sac-rgb-seed0
+<span class="cmt"># optional: --wandb-entity YOUR_TEAM</span>
+<span class="cmt"># local logging without login/network; sync later</span>
+pixi run -e rl sac-train --wandb --wandb-mode offline
+pixi run -e rl wandb-sync out/sac/YYYY-MM-DD_HH-MM-SS/wandb/offline-run-…</code></pre>
+    <p>W&amp;B is enabled only with <code>--wandb</code>. Existing stdout and CSV logs are retained.
+       Scalar SB3 logs go directly to W&amp;B alongside the local TensorBoard logs. Plots include
+       actor/critic losses, entropy coefficient, episode return/length, training success rate,
+       periodic evaluation return/length/success rate, collision count, SPL, timeout fraction,
+       distance to goal, A* route deviation, and each reward component. Episode metrics are
+       emitted when episodes complete; evaluation metrics require <code>--eval-every &gt; 0</code>.</p>
+    <p>The horizontal axis is <code>global_step</code> (SAC decisions, two control steps by default).
+       <code>--wandb-log-every</code> defaults to 100 decisions, with additional logs at normal SB3
+       episode/evaluation dumps and training completion. Reward/navigation values are averages
+       since the last dump. Environment, reward and training settings are stored in run config.
+       The run ID and dashboard URL are saved in <code>out/sac/YYYY-MM-DD_HH-MM-SS/wandb_run.json</code>; offline
+       files are stored under <code>out/sac/YYYY-MM-DD_HH-MM-SS/wandb/</code>. To continue the same online run, combine
+       <code>--resume out/sac/YYYY-MM-DD_HH-MM-SS/model.zip --wandb --wandb-run-id RUN_ID</code>.
+       Ctrl+C saves the model and finishes the W&amp;B run.</p>
 
     <h3>The ROS bridge</h3>
     <p><code>SimBridge</code> publishes <code>/clock /odom /tf /scan /map</code> (ground-truth TF,
@@ -1140,6 +1666,11 @@ pixi run -e ros rviz                         <span class="cmt"># use the "2D Goa
         <tr><td><code>pixi run capture-astar</code> / <code>-e omnivla capture-omnivla</code> / <code>-e full capture-nav2</code></td><td>render the per-policy demo clips → <code>docs/img/demo_*.{gif,mp4}</code> (see <a href="#demos">Demos</a>)</td></tr>
         <tr><td><code>pixi run sim</code></td><td>sim + policy + viser (<code>--policy …</code>, <code>--headless</code> for batch)</td></tr>
         <tr><td><code>pixi run -e omnivla sim-omnivla</code></td><td>sim driven by OmniVLA + viser</td></tr>
+        <tr><td><code>pixi run -e rl sac-train</code> / <code>sac-eval</code> / <code>sac-eval-view</code></td><td>train / evaluate the SAC waypoint policy; see <a href="#sac">SAC navigation</a></td></tr>
+        <tr><td><code>pixi run -e rl tensorboard</code></td><td>compare learning curves across dated SAC runs at localhost:6006</td></tr>
+        <tr><td><code>pixi run -e rl-omnivla sac-train-residual</code></td><td>train SAC corrections to frozen OmniVLA predictions; use the same environment for evaluation and simulation</td></tr>
+        <tr><td><code>pixi run -e rl sim-sac</code> / <code>sim-sac-random</code> / <code>test-sac</code></td><td>run a trained SAC policy / repeated random goals / targeted SAC tests</td></tr>
+        <tr><td><code>pixi run sim-random</code> / <code>-e omnivla sim-omnivla-random</code></td><td>repeated random goals; <code>--episodes N</code> sets the count, 0 = unlimited</td></tr>
         <tr><td><code>pixi run -e omnivla omnivla-download</code> / <code>omnivla-smoke</code> / <code>omnivla-eval</code></td><td>fetch checkpoint (~16 GB) / one forward pass / closed-loop eval</td></tr>
         <tr><td><code>pixi run -e full sim-nav2</code></td><td>sim + Nav2 closed loop (drives via <code>/cmd_vel</code>) + viser</td></tr>
         <tr><td><code>pixi run -e ros bridge</code> / <code>nav2</code> / <code>rviz</code></td><td>standalone sim↔ROS bridge / minimal Nav2 stack / RViz</td></tr>

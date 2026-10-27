@@ -12,7 +12,7 @@ from __future__ import annotations
 from waymark_sim.config import ObsConfig, SimConfig
 from waymark_sim.env import WaymarkEnv
 
-POLICIES = ("astar", "omnivla", "nav2-plan", "nav2-closed")
+POLICIES = ("astar", "omnivla", "sac", "nav2-plan", "nav2-closed")
 
 
 def make_env(
@@ -23,14 +23,14 @@ def make_env(
     max_lin_vel: float | None = None,
     lang: str | None = "en",
     quality: str = "high",
+    max_episode_steps: int = 1000,
 ) -> WaymarkEnv:
     """Build a WaymarkEnv.
 
-    camera=True attaches a RenderConfig. Only OmniVLA consumes images, so only
-    policy="omnivla" puts front_rgb/goal_rgb in the observation dict (a full
-    render per step); for image-blind policies the renderer stays available
-    for on-demand viewer frames via WaymarkEnv.camera_frame. max_lin_vel
-    defaults to 0.5 for OmniVLA (its trained/deployed regime; the env's
+    camera=True attaches a RenderConfig. OmniVLA consumes front_rgb/goal_rgb;
+    SAC consumes front_rgb. Image-blind policies get on-demand viewer frames
+    via WaymarkEnv.camera_frame. max_lin_vel defaults to 0.5 for learned
+    waypoint policies (their trained/deployed regime; the env's
     waypoint pursuit would otherwise overshoot the ~0.7 m chunk at 1.0 m/s)
     and 1.0 otherwise.
     """
@@ -40,15 +40,15 @@ def make_env(
         from waymark_sim.render.config import RenderConfig
 
         render_config = RenderConfig(quality=quality)
-        camera_obs = policy == "omnivla"
-        obs_config = ObsConfig(front_rgb=camera_obs, goal_rgb=camera_obs, instruction=True)
+        camera_obs = policy in ("omnivla", "sac")
+        obs_config = ObsConfig(front_rgb=camera_obs, goal_rgb=policy == "omnivla", instruction=True)
     if max_lin_vel is None:
-        max_lin_vel = 0.5 if policy == "omnivla" else 1.0
+        max_lin_vel = 0.5 if policy in ("omnivla", "sac") else 1.0
     return WaymarkEnv(
         recipe=recipe,
         obs_config=obs_config,
         render_config=render_config,
-        sim_config=SimConfig(max_lin_vel=max_lin_vel),
+        sim_config=SimConfig(max_lin_vel=max_lin_vel, max_episode_steps=max_episode_steps),
         lang=lang,
     )
 
@@ -75,6 +75,10 @@ def make_policy(
     checkpoint=None,
     goal_modality: str = "pose",
     replan_every: int = 2,
+    vla_recovery_steps: int = 5,
+    sac_recovery_steps: int | None = None,
+    rear_checkpoint=None,
+    control_mode: str = "auto",
 ):
     """Construct a policy by name. astar/omnivla take env; nav2-* take bridge.
     Torch (omnivla) and ROS (nav2-*) imports are deferred to call time."""
@@ -89,6 +93,19 @@ def make_policy(
             checkpoint=checkpoint,
             goal_modality=goal_modality,
             replan_every=replan_every,
+            recovery_steps=vla_recovery_steps,
+        )
+    if name == "sac":
+        from waymark_sim.policy.sac_policy import SACWaypointPolicy, latest_checkpoint
+
+        if env is None:
+            raise ValueError("SAC needs a simulator environment")
+        return SACWaypointPolicy(
+            env,
+            checkpoint or latest_checkpoint(),
+            rear_checkpoint=rear_checkpoint,
+            control_mode=control_mode,
+            contact_recovery_steps=sac_recovery_steps,
         )
     if name == "nav2-plan":
         from waymark_sim.ros.nav2_plan_oracle import Nav2PlanOracle

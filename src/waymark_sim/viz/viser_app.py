@@ -105,16 +105,26 @@ def partition_world_meshes(
 
 
 class VizServer:
-    def __init__(self, env, port: int = 8080, policy_label: str = "oracle", quality: str = "high"):
+    def __init__(
+        self,
+        env,
+        port: int = 8080,
+        policy_label: str = "oracle",
+        quality: str = "high",
+        read_only: bool = False,
+    ):
         self.env = env
         self.policy_label = policy_label
         self.quality = quality
+        self.read_only = read_only
         self.server = viser.ViserServer(port=port)
         self.commands: queue.Queue[dict] = queue.Queue()
         self._robot_frame = None
         self._goal_handle = None
         self._path_handle = None
         self._last_path = None
+        self._reference_handle = None
+        self._last_reference = None
         self._scan_handle = None
         self._robot_pose = self.env.true_pose
         self._sent_camera_poses: dict[int, deque[tuple[np.ndarray, np.ndarray]]] = {}
@@ -122,7 +132,8 @@ class VizServer:
         self._build_gui()
         self._update_initial_camera()
         self.server.on_client_connect(self._on_client_connect)
-        self._register_click()
+        if not read_only:
+            self._register_click()
 
     # -- GUI -------------------------------------------------------------------
 
@@ -145,6 +156,8 @@ class VizServer:
             )
             stop_btn = gui.add_button("stop")
             self.show_lidar = gui.add_checkbox("show lidar", initial_value=True)
+            self.show_reference = gui.add_checkbox("show A* reference", initial_value=True)
+            gui.add_markdown("**Paths:** 🟠 policy / 🟦 A* reference (episode start)")
         with gui.add_folder("Language"):
             self.instruction_input = gui.add_text("instruction", initial_value="")
             send_btn = gui.add_button("send instruction")
@@ -179,6 +192,23 @@ class VizServer:
                 initial_value=0.0,
             )
         self.camera_image = None  # created lazily when a frame is supplied
+        if self.read_only:
+            for control in (
+                self.seed_input,
+                reset_btn,
+                self.mode_dropdown,
+                self.teleop_v,
+                self.teleop_w,
+                stop_btn,
+                self.instruction_input,
+                send_btn,
+            ):
+                control.disabled = True
+
+        @self.show_reference.on_update
+        def _(_):
+            if self._reference_handle is not None:
+                self._reference_handle.visible = self.show_reference.value
 
         @reset_btn.on_click
         def _(_):
@@ -277,6 +307,8 @@ class VizServer:
         # scene.reset() dropped the nodes these handles point at.
         self._path_handle = None
         self._last_path = None
+        self._reference_handle = None
+        self._last_reference = None
         self._scan_handle = None
         self._apply_lighting(world)
         ground = ground_mesh(world, quality=self.quality)
@@ -393,6 +425,28 @@ class VizServer:
             points=points3.astype(np.float32),
             colors=np.tile(np.array([255, 160, 30], dtype=np.uint8), (len(segs), 2, 1)),
             line_width=3.0,
+        )
+
+    def update_reference_path(self, path: np.ndarray | None) -> None:
+        """Separate fixed evaluation reference; never replace the policy's path."""
+        if path is None or len(path) < 2:
+            self._last_reference = None
+            if self._reference_handle is not None:
+                self._reference_handle.remove()
+                self._reference_handle = None
+            return
+        points = np.asarray(path, dtype=np.float64)[:, :2]
+        if self._last_reference is not None and np.array_equal(points, self._last_reference):
+            return
+        self._last_reference = points.copy()
+        segments = np.stack([points[:-1], points[1:]], axis=1)
+        points3 = np.concatenate([segments, np.full((*segments.shape[:2], 1), 0.045)], axis=2)
+        self._reference_handle = self.server.scene.add_line_segments(
+            "/astar_reference",
+            points=points3.astype(np.float32),
+            colors=np.tile(np.array([30, 190, 255], dtype=np.uint8), (len(segments), 2, 1)),
+            line_width=2.0,
+            visible=self.show_reference.value,
         )
 
     def update_scan(self, points: np.ndarray | None) -> None:

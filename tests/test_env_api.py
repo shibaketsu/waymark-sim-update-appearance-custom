@@ -108,6 +108,55 @@ def test_set_goal_command(env):
     assert not np.allclose(obs["goal_local"], obs2["goal_local"])
 
 
+@pytest.mark.parametrize("goal_pose", [(5.0, 5.0), (5.0, 5.0, 1.2)])
+def test_reset_with_goal_pose(env, goal_pose):
+    original_obs, original_info = env.reset(seed=3)
+    original_goal = env.goal
+    obs, info = env.reset(seed=3, options={"goal_pose": goal_pose})
+    expected_pose = (*goal_pose[:2], goal_pose[2] if len(goal_pose) == 3 else 0.0)
+    assert env.goal.pose == expected_pose
+    assert env.goal.entity_id is None
+    assert info["distance_to_goal"] == pytest.approx(
+        np.linalg.norm(np.asarray(goal_pose[:2]) - env.true_pose[:2])
+    )
+    assert not np.allclose(obs["goal_local"], original_obs["goal_local"])
+    step_obs, _, _, _, step_info = env.step(np.zeros(2, dtype=np.float32))
+    np.testing.assert_array_equal(obs["goal_local"], step_obs["goal_local"])
+    assert info["distance_to_goal"] == step_info["distance_to_goal"]
+    restored_obs, restored_info = env.reset(seed=3)
+    assert env.goal == original_goal
+    np.testing.assert_array_equal(restored_obs["goal_local"], original_obs["goal_local"])
+    assert restored_info["shortest_path_length"] == original_info["shortest_path_length"]
+
+
+def test_begin_goal_episode_preserves_pose_and_resets_tracking(toy_world):
+    with_env = WaymarkEnv(world=toy_world, sim_config=SimConfig(max_episode_steps=1))
+    try:
+        with_env.reset(seed=0)
+        with_env.apply_command({"type": "teleport", "pose": [4.0, 2.0, 0.7]})
+        with_env.step({"mode": "waypoints", "waypoints": [[1.0, 0.0, 0.0]]})
+        old_pose = with_env.true_pose
+        old_world = with_env.get_world()
+        obs, info = with_env.begin_goal_episode((5.0, 2.0, 0.0))
+        np.testing.assert_array_equal(with_env.true_pose, old_pose)
+        assert with_env.get_world() is old_world
+        assert with_env.active_path is None
+        assert info["collision_count"] == 0
+        assert info["instruction"] == "Navigate to the specified goal."
+        assert info["shortest_path_length"] == pytest.approx(
+            with_env.get_occupancy_grid()
+            .inflated(with_env.robot_radius + 0.05)
+            .shortest_path_length(old_pose[:2], (5.0, 2.0))
+        )
+        next_obs, _, _, truncated, _ = with_env.step({"mode": "waypoints"})
+        assert truncated
+        np.testing.assert_array_equal(next_obs["pose"], obs["pose"])
+        _, next_info = with_env.begin_goal_episode((2.0, 2.0, 0.0))
+        assert next_info["episode_id"] != info["episode_id"]
+    finally:
+        with_env.close()
+
+
 def test_set_instruction_command(env):
     _, info = env.reset(seed=3)
     original = info["instruction"]

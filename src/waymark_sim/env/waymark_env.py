@@ -26,7 +26,7 @@ import numpy as np
 from gymnasium import spaces
 
 from waymark_sim.config import LidarConfig, ObsConfig, SimConfig
-from waymark_sim.core.collision import CollisionChecker
+from waymark_sim.core.collision import CollisionChecker, CollisionEvents
 from waymark_sim.core.frames import goal_in_robot_frame
 from waymark_sim.core.kinematics import wrap_angle
 from waymark_sim.core.lidar import Lidar
@@ -214,10 +214,13 @@ class WaymarkEnv(gym.Env):
 
         self._pose = np.asarray(self._world.spawn, dtype=np.float64)
         self._goal = self._world.goal
+        if "goal_pose" in options:
+            self.apply_command({"type": "set_goal", "pose": options["goal_pose"]})
         self._instruction_override = None
         self._steps = 0
         self._collision = False
         self._collision_count = 0
+        self._collision_events = CollisionEvents()
         self._episode_count += 1
         self._pursuit.path = None
         # Seeded resets restart the identical episode, so the id must be
@@ -237,12 +240,40 @@ class WaymarkEnv(gym.Env):
         self._pose, collided = self._checker.move(self._pose, v, w, sc.dt, sc.frame_skip)
         self._collision = collided
         self._collision_count += int(collided)
+        self._collision_events.update(self._pose, collided)
         self._steps += 1
 
         terminated = self._success()
         truncated = self._steps >= sc.max_episode_steps
         reward = 1.0 if terminated else 0.0
         return self._build_obs(), reward, terminated, truncated, self._build_info()
+
+    def lidar_scan(self) -> np.ndarray:
+        """Read a current scan without changing the policy observation schema."""
+        return self.lidar.scan(self._index, self._pose)
+
+    def clear_path(self) -> None:
+        self._pursuit.path = None
+
+    def begin_goal_episode(self, goal_pose):
+        """Start a new coordinate-goal episode at the current robot pose.
+
+        Refresh observations before the next inference and clear all tracking
+        and episode counters, without regenerating the map or teleporting.
+        """
+        self.apply_command({"type": "set_goal", "pose": goal_pose})
+        self._instruction_override = "Navigate to the specified goal."
+        self._steps = 0
+        self._collision = False
+        self._collision_count = 0
+        self._collision_events = CollisionEvents()
+        self._episode_count += 1
+        self._episode_id = f"{self._world.world_id}-ep{self._episode_count:04d}"
+        self._pursuit.path = None
+        self._spl = self._inflated.shortest_path_length(self._pose[:2], self._goal.pose[:2])
+        info = self._build_info()
+        info.update(self._reset_info())
+        return self._build_obs(), info
 
     def render(self):
         if self.render_config is None:
@@ -386,6 +417,7 @@ class WaymarkEnv(gym.Env):
             "instruction": self._instruction_text(),
             "collision": self._collision,
             "collision_count": self._collision_count,
+            "collision_events": self._collision_events.count,
             "true_pose": self._pose.astype(np.float32),
             "success": self._success(),
             "distance_to_goal": self._distance_to_goal(),

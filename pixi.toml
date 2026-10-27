@@ -81,6 +81,37 @@ pytest = "*"
 mypy = "*"
 py-spy = ">=0.4.2,<0.5"
 
+[feature.rl]
+platforms = ["linux-64-cuda"]
+
+[feature.rl.dependencies]
+gymnasium = ">=1.0,<1.3"
+
+[feature.rl.pypi-dependencies]
+torch = "==2.5.1"
+stable-baselines3 = "==2.7.0"
+wandb = "==0.19.11"
+tensorboard = ">=2.18,<3"
+
+[feature.rl.tasks]
+hybrid-diagnose = { cmd = "python scripts/diagnose_hybrid.py", clean-env = true }
+sac-train = { cmd = "python scripts/run_sac.py train", clean-env = true }
+sac-train-continuous = { cmd = "python scripts/run_sac.py train --action-mode residual --control-mode residual --residual-max-ratio -1 --render-quality high --continuous-goals --contact-recovery-steps 5 --world-count 1", clean-env = true }
+sim-sac-continuous = { cmd = "python scripts/run_sim.py --policy sac --control-mode residual --random-goals --timeout-recovery lidar --sac-recovery-steps 5", clean-env = true }
+sac-train-baseline = { cmd = "python scripts/run_sac.py train --action-mode residual --control-mode residual --residual-max-ratio -1 --render-quality high", clean-env = true }
+sim-sac-baseline = { cmd = "python scripts/run_sim.py --policy sac --control-mode residual --random-goals --independent-goals --timeout-recovery none --sac-recovery-steps 0", clean-env = true }
+sac-train-residual = { cmd = "python scripts/run_sac.py train --action-mode residual", clean-env = true }
+rear-bc-train = { cmd = "python scripts/train_rear_bc.py", clean-env = true }
+rear-tensorboard = { cmd = "tensorboard --logdir out/rear_bc --port 6007", clean-env = true }
+sac-eval = { cmd = "python scripts/run_sac.py eval", clean-env = true }
+sac-eval-view = { cmd = "python scripts/run_sac.py eval --view", clean-env = true }
+tensorboard = { cmd = "tensorboard --logdir out/sac --port 6006", clean-env = true }
+sim-sac = { cmd = "python scripts/run_sim.py --policy sac", clean-env = true }
+sim-sac-random = { cmd = "python scripts/run_sim.py --policy sac --random-goals", clean-env = true }
+test-sac = { cmd = "python -m pytest tests/test_sac.py tests/test_sac_runs.py tests/test_residual_sac.py tests/test_rear_policy.py tests/test_navigation_evaluation.py", clean-env = true }
+wandb-login = { cmd = "wandb login", clean-env = true }
+wandb-sync = { cmd = "wandb sync", clean-env = true }
+
 # ---------------------------------------------------------------------------
 # omnivla: 7B OmniVLA (OpenVLA-OFT) inference. Own solve-group; includes the
 # render feature because the policy consumes front_rgb/goal_rgb. Only the
@@ -113,6 +144,9 @@ omnivla-smoke = { cmd = "python scripts/omnivla_smoke.py", clean-env = true }
 omnivla-eval = { cmd = "python scripts/run_omnivla_eval.py", clean-env = true }
 test-omnivla = { cmd = "pytest -m omnivla", clean-env = true }
 sim-omnivla = { cmd = "python scripts/run_sim.py --policy omnivla", clean-env = true }
+sim-omnivla-continuous = { cmd = "python scripts/run_sim.py --policy omnivla --random-goals --timeout-recovery lidar --vla-recovery-steps 5", clean-env = true }
+sim-omnivla-baseline = { cmd = "python scripts/run_sim.py --policy omnivla --random-goals --independent-goals --timeout-recovery none --vla-recovery-steps 0", clean-env = true }
+sim-omnivla-random = { cmd = "python scripts/run_sim.py --policy omnivla --random-goals", clean-env = true }
 capture-omnivla = { cmd = "python scripts/capture_demo.py --policy omnivla", clean-env = true }
 
 # ---------------------------------------------------------------------------
@@ -143,6 +177,8 @@ capture-nav2 = { cmd = "python scripts/capture_demo.py --policy nav2-closed --st
 default = { features = ["render", "viz", "dev"], solve-group = "sim" }
 ros = { features = ["ros", "dev"], solve-group = "ros" }
 omnivla = { features = ["render", "viz", "omnivla", "dev"], solve-group = "omnivla" }
+rl = { features = ["render", "viz", "rl", "dev"], solve-group = "omnivla" }
+rl-omnivla = { features = ["render", "viz", "rl", "omnivla", "dev"], solve-group = "omnivla" }
 full = { features = ["render", "viz", "omnivla", "ros", "full", "dev"], solve-group = "full" }
 
 # ---------------------------------------------------------------------------
@@ -162,6 +198,8 @@ check-hooks = { depends-on = ["format-check", "lint", "typecheck", "test"] }
 gen-maps = { cmd = "python scripts/gen_floormaps.py", clean-env = true }
 gen-world = { cmd = "python scripts/gen_world.py", clean-env = true }
 sim = { cmd = "python scripts/run_sim.py", clean-env = true, env = { PYOPENGL_PLATFORM = "egl", __EGL_VENDOR_LIBRARY_FILENAMES = "/usr/share/glvnd/egl_vendor.d/10_nvidia.json", __NV_PRIME_RENDER_OFFLOAD = "1", __GLX_VENDOR_LIBRARY_NAME = "nvidia" } }
+test-navigation-metrics = { cmd = "python -m pytest tests/test_navigation_metrics.py tests/test_run_sim.py", clean-env = true }
+sim-random = { cmd = "python scripts/run_sim.py --random-goals", clean-env = true }
 oracle-eval = { cmd = "python scripts/run_oracle_eval.py", clean-env = true }
 render-preview = { cmd = "python scripts/render_preview.py", clean-env = true }
 # Runs `python <script|-m module> <args>` on macOS' native GL instead of software

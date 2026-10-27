@@ -47,3 +47,43 @@ def test_box_collision(toy_index):
         collided_once = collided_once or collided
     assert collided_once
     assert pose[1] <= 6.5 - ROBOT_RADIUS + 1e-9  # box south face at y=6.5
+
+
+def test_narrow_passage_does_not_count_proximity_as_collision(toy_world):
+    from dataclasses import replace
+
+    from waymark_sim.core.collision import CollisionEvents
+    from waymark_sim.core.world_index import WorldGeometryIndex
+    from waymark_sim.gen.common import box_entity
+
+    # 62 cm corridor for a 60 cm diameter robot: only 1 cm clearance per side.
+    walls = [
+        box_entity("left", "wall", (3.0, 0.41, 0.0), 6.0, 0.2, height=2.0),
+        box_entity("right", "wall", (3.0, -0.41, 0.0), 6.0, 0.2, height=2.0),
+    ]
+    checker = CollisionChecker(WorldGeometryIndex(replace(toy_world, entities=walls)), 0.3)
+    counter = CollisionEvents()
+    pose = np.array([1.0, 0.0, 0.0])
+    for _ in range(100):
+        pose, blocked = checker.move(pose, 0.4, 0.0, 0.05)
+        assert not blocked
+        counter.update(pose, blocked)
+    assert counter.count == 0
+    # A lateral command really intersects the wall and must be detected.
+    pose[2] = np.pi / 2
+    pose, blocked = checker.move(pose, 0.4, 0.0, 0.05)
+    assert blocked
+    counter.update(pose, blocked)
+    assert counter.count == 1
+
+
+def test_collision_events_ignore_pause_rotation_and_contact_chatter():
+    from waymark_sim.core.collision import CollisionEvents
+
+    counter = CollisionEvents()
+    for collided in [True, True, False, True, False, True]:
+        counter.update(np.array([0.0, 0.0, 1.0]), collided)
+    assert counter.count == 1
+    counter.update(np.array([-0.06, 0.0, 1.0]), False)
+    counter.update(np.array([0.0, 0.0, 1.0]), True)
+    assert counter.count == 2
